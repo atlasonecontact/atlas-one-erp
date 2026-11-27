@@ -115,7 +115,9 @@ export default function VentasPage() {
   const displayProducts = useMemo(() => {
     if (!surchargeActive || !surchargeConfig) return products
     const mult = 1 + surchargeConfig.percentage / 100
-    return products.map((p) => ({ ...p, price: Math.round(p.price * mult) }))
+    // Los productos excluidos del recargo mantienen su precio normal.
+    const excluded = new Set(surchargeConfig.excluded_product_ids || [])
+    return products.map((p) => (excluded.has(p.id) ? p : { ...p, price: Math.round(p.price * mult) }))
   }, [products, surchargeActive, surchargeConfig])
 
   useEffect(() => {
@@ -509,7 +511,8 @@ export default function VentasPage() {
     async (kiosko_id: string) => {
       const { data, error } = await supabase
         .from("price_surcharges")
-        .select("enabled, percentage, start_time, end_time")
+        // "*" (y no la lista de columnas) para que no falle si todavía no se corrió el script 239.
+        .select("*")
         .eq("kiosko_id", kiosko_id)
         .maybeSingle()
       if (error || !data) {
@@ -521,6 +524,7 @@ export default function VentasPage() {
         percentage: Number(data.percentage) || 0,
         start_time: String(data.start_time).slice(0, 5),
         end_time: String(data.end_time).slice(0, 5),
+        excluded_product_ids: Array.isArray(data.excluded_product_ids) ? data.excluded_product_ids : [],
       })
     },
     [supabase],
@@ -1393,6 +1397,7 @@ export default function VentasPage() {
         kioskoId={kioskoId}
         config={surchargeConfig}
         onSaved={setSurchargeConfig}
+        products={products}
       />
 
       <PaymentModal
