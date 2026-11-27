@@ -1151,8 +1151,11 @@ export default function VentasPage() {
           {surchargeActive && surchargeConfig && (
             <div className="mb-4 flex items-center gap-2 rounded-lg border border-violet-500/30 bg-violet-500/10 px-4 py-2.5 text-sm text-violet-300">
               <Moon className="h-4 w-4 shrink-0" />
-              Recargo nocturno activo: +{surchargeConfig.percentage}% sobre todos los productos (hasta las{" "}
-              {surchargeConfig.end_time}).
+              Recargo nocturno activo: +{surchargeConfig.percentage}%{" "}
+              {surchargeConfig.excluded_product_ids?.length
+                ? `sobre todos los productos salvo ${surchargeConfig.excluded_product_ids.length} excluido${surchargeConfig.excluded_product_ids.length === 1 ? "" : "s"}`
+                : "sobre todos los productos"}{" "}
+              (hasta las {surchargeConfig.end_time}).
             </div>
           )}
 
