@@ -112,13 +112,25 @@ export default function VentasPage() {
   // Con el recargo activo, el precio que se muestra y el que se cobra (y por lo tanto el que
   // queda en el ticket) ya vienen aumentados: todo lo que sigue usa products.price como si fuera
   // el precio real de venta en este momento.
+  // Precio con el recargo aplicado (si está activo y el id no está excluido). Sirve tanto para
+  // productos sueltos como para promociones: los dos comparten la lista de excluidos.
+  const applySurcharge = useCallback(
+    (price: number, id: string) => {
+      if (!surchargeActive || !surchargeConfig) return price
+      if ((surchargeConfig.excluded_product_ids || []).includes(id)) return price
+      return Math.round(price * (1 + surchargeConfig.percentage / 100))
+    },
+    [surchargeActive, surchargeConfig],
+  )
+
   const displayProducts = useMemo(() => {
     if (!surchargeActive || !surchargeConfig) return products
-    const mult = 1 + surchargeConfig.percentage / 100
     // Los productos excluidos del recargo mantienen su precio normal.
-    const excluded = new Set(surchargeConfig.excluded_product_ids || [])
-    return products.map((p) => (excluded.has(p.id) ? p : { ...p, price: Math.round(p.price * mult) }))
-  }, [products, surchargeActive, surchargeConfig])
+    return products.map((p) => {
+      const price = applySurcharge(p.price, p.id)
+      return price === p.price ? p : { ...p, price }
+    })
+  }, [products, surchargeActive, surchargeConfig, applySurcharge])
 
   useEffect(() => {
     const scanParam = searchParams.get("scan")
@@ -632,13 +644,16 @@ export default function VentasPage() {
           }
           const availableStock = Math.min(fixedAvailable, choiceAvailable)
 
-          const promotionComponents = promo.choice ? [] : prorateComponents(components, promo.price)
+          // El recargo por horario también aplica a las promos (salvo que estén excluidas).
+          // Se prorratea el precio ya recargado para que los componentes sumen lo que se cobra.
+          const promoPrice = applySurcharge(promo.price, promo.id)
+          const promotionComponents = promo.choice ? [] : prorateComponents(components, promoPrice)
 
           return {
             id: promo.id,
             name: promo.choice ? `${promo.name} (bebida a elección)` : promo.name,
             category: "Promociones",
-            price: promo.price,
+            price: promoPrice,
             stock: Math.max(0, Number.isFinite(availableStock) ? availableStock : 0),
             status: availableStock > 0 ? "active" : "low_stock",
             isPromotion: true,
@@ -650,7 +665,7 @@ export default function VentasPage() {
           }
         })
         .filter((p): p is NonNullable<typeof p> => p !== null),
-    [promotions, products],
+    [promotions, products, applySurcharge],
   )
 
   const sellableProducts = useMemo(
@@ -1400,7 +1415,7 @@ export default function VentasPage() {
         kioskoId={kioskoId}
         config={surchargeConfig}
         onSaved={setSurchargeConfig}
-        products={products}
+        products={[...products, ...promotions.map((pr) => ({ id: pr.id, name: `${pr.name} (promo)`, category: "Promociones" }))]}
       />
 
       <PaymentModal
