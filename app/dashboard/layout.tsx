@@ -62,6 +62,7 @@ import { NotificationsDropdown } from "@/components/notifications-dropdown"
 import { MobileHeader } from "@/components/mobile/mobile-header"
 import { BottomNavigation } from "@/components/mobile/bottom-navigation"
 import { ThemeModeToggle } from "@/components/theme-mode-toggle"
+import { isAdminEmail } from "@/lib/admin"
 
 function DashboardSidebar({
   mobileOpen,
@@ -84,7 +85,7 @@ function DashboardSidebar({
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     )
     supabase.auth.getUser().then(({ data }) => {
-      if (data.user?.email === "atlasonecontact@gmail.com") setIsAdmin(true)
+      if (isAdminEmail(data.user?.email)) setIsAdmin(true)
     })
   }, [])
 
@@ -649,7 +650,7 @@ function DashboardHeader() {
             .single()
 
           // Admin bypass
-          const isAdmin = user.email === 'atlasonecontact@gmail.com';
+          const isAdmin = isAdminEmail(user.email);
 
           if (profile?.access_status === 'pending' && !isAdmin) {
             window.location.href = '/pending-approval';

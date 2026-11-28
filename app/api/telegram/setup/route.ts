@@ -1,12 +1,12 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createServerClient } from "@/lib/supabase/server"
+import { isAdminEmail } from "@/lib/admin"
 
 // API para configurar el webhook de Telegram
 // POST: Configura el webhook
 // GET: Verifica el estado del webhook
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN
-const ADMIN_EMAIL = "atlasonecontact@gmail.com"
 
 async function requireUser() {
   const supabase = await createServerClient()
@@ -118,7 +118,7 @@ export async function DELETE(request: NextRequest) {
   try {
     const user = await requireUser()
     if (!user) return unauthorized()
-    if (user.email !== ADMIN_EMAIL) {
+    if (!isAdminEmail(user.email)) {
       return NextResponse.json({ error: "Solo el administrador puede eliminar el webhook" }, { status: 403 })
     }
     if (!BOT_TOKEN) {

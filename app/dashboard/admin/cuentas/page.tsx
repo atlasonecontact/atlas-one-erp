@@ -6,12 +6,12 @@ import { ShieldAlert, Ban, RotateCcw } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useToast } from "@/components/ui/toast-provider"
 import { cn } from "@/lib/utils"
+import { isAdminEmail } from "@/lib/admin"
 
-// Panel fijo para una sola cuenta admin (la misma que ya se usa como bypass en
+// Panel solo para las cuentas admin de lib/admin.ts (las mismas que el bypass de
 // dashboard/layout.tsx y lib/supabase/middleware.ts) — no es un rol nuevo.
 // No toca el registro público: acá sólo se ve la lista de cuentas existentes
 // y se puede suspender/reactivar una puntual si deja de pagar.
-const ADMIN_EMAIL = "atlasonecontact@gmail.com"
 
 interface Account {
   kiosko_id: string
@@ -36,7 +36,7 @@ export default function AdminCuentasPage() {
   useEffect(() => {
     const check = async () => {
       const { data } = await supabase.auth.getUser()
-      if (data.user?.email !== ADMIN_EMAIL) {
+      if (!isAdminEmail(data.user?.email)) {
         router.push("/dashboard")
         return
       }

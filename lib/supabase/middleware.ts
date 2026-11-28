@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
+import { isAdminEmail } from "@/lib/admin"
 
 export async function updateSession(request: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -51,7 +52,7 @@ export async function updateSession(request: NextRequest) {
        .eq('id', user.id)
        .single()
 
-     const isAdmin = user.email === 'atlasonecontact@gmail.com';
+     const isAdmin = isAdminEmail(user.email);
 
      if (profile?.access_status === 'pending' && !isAdmin) {
        const url = request.nextUrl.clone()
