@@ -2,16 +2,17 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ShieldAlert, Ban, RotateCcw } from "lucide-react"
+import { ShieldAlert, Ban, RotateCcw, CheckCircle2, XCircle } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useToast } from "@/components/ui/toast-provider"
 import { cn } from "@/lib/utils"
 import { isAdminEmail } from "@/lib/admin"
+import { formatDay, getSubscriptionState, type SubscriptionState } from "@/lib/subscription"
 
 // Panel solo para las cuentas admin de lib/admin.ts (las mismas que el bypass de
 // dashboard/layout.tsx y lib/supabase/middleware.ts) — no es un rol nuevo.
-// No toca el registro público: acá sólo se ve la lista de cuentas existentes
-// y se puede suspender/reactivar una puntual si deja de pagar.
+// Acá se ve la lista de cuentas existentes, se marca a mano quién pagó la
+// suscripción (+1 mes por pago, script 241) y se puede suspender/reactivar una puntual.
 
 interface Account {
   kiosko_id: string
@@ -21,7 +22,26 @@ interface Account {
   owner_name: string | null
   business_name: string | null
   access_status: string
+  paid_until: string | null
+  last_payment_at: string | null
   created_at: string
+}
+
+const PAYMENT_BADGE: Record<SubscriptionState, { label: (a: Account) => string; className: string }> = {
+  unregistered: { label: () => "Sin registrar", className: "bg-muted text-muted-foreground" },
+  active: { label: (a) => `Al día · hasta ${formatDay(a.paid_until)}`, className: "bg-green-500/15 text-green-500" },
+  due_soon: { label: (a) => `Vence ${formatDay(a.paid_until)}`, className: "bg-amber-500/15 text-amber-500" },
+  expired: { label: (a) => `Vencida · ${formatDay(a.paid_until)}`, className: "bg-red-500/15 text-red-400" },
+}
+
+function PaymentBadge({ account }: { account: Account }) {
+  const state = getSubscriptionState(account.paid_until)
+  const badge = PAYMENT_BADGE[state]
+  return (
+    <span className={cn("inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium", badge.className)}>
+      {badge.label(account)}
+    </span>
+  )
 }
 
 export default function AdminCuentasPage() {
@@ -78,6 +98,71 @@ export default function AdminCuentasPage() {
     setUpdatingId(null)
   }
 
+  const setPayment = async (account: Account, action: "paid" | "unpaid") => {
+    if (!account.owner_id) return
+    if (
+      action === "unpaid" &&
+      !window.confirm(`¿Marcar "${account.kiosko_name}" como NO pagada? Le va a aparecer el cartel de suscripción vencida.`)
+    ) {
+      return
+    }
+    setUpdatingId(account.owner_id)
+    const { data, error } = await supabase.rpc("admin_set_subscription", {
+      p_owner_id: account.owner_id,
+      p_action: action,
+    })
+    if (error) {
+      toast.error("No se pudo registrar el pago", error.message)
+    } else {
+      const paidUntil = (data as { paid_until: string }).paid_until
+      setAccounts((prev) =>
+        prev.map((a) =>
+          a.owner_id === account.owner_id
+            ? { ...a, paid_until: paidUntil, last_payment_at: action === "paid" ? new Date().toISOString() : a.last_payment_at }
+            : a,
+        ),
+      )
+      toast.success(
+        action === "paid" ? "Pago registrado" : "Marcada como no pagada",
+        action === "paid" ? `${account.kiosko_name}: al día hasta ${formatDay(paidUntil)}` : account.kiosko_name,
+      )
+    }
+    setUpdatingId(null)
+  }
+
+  const paymentButtons = (a: Account, size: "sm" | "lg") => {
+    const disabled = updatingId === a.owner_id || !a.owner_id
+    const base =
+      size === "lg"
+        ? "touch-target inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors disabled:opacity-50"
+        : "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-50"
+    const icon = size === "lg" ? "h-4 w-4" : "h-3.5 w-3.5"
+    return (
+      <>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => setPayment(a, "paid")}
+          className={cn(base, "bg-green-500/15 text-green-500 hover:bg-green-500/25")}
+          title="Registra un pago: extiende la suscripción 1 mes"
+        >
+          <CheckCircle2 className={icon} />
+          Pagó (+1 mes)
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => setPayment(a, "unpaid")}
+          className={cn(base, "bg-muted text-muted-foreground hover:text-foreground")}
+          title="Marca la suscripción como vencida desde hoy"
+        >
+          <XCircle className={icon} />
+          No pagó
+        </button>
+      </>
+    )
+  }
+
   if (checking) return null
 
   return (
@@ -86,7 +171,9 @@ export default function AdminCuentasPage() {
         <ShieldAlert className="h-6 w-6 text-cyan-400" />
         <div>
           <h1 className="text-xl font-bold text-foreground">Cuentas</h1>
-          <p className="text-sm text-muted-foreground">Quién usa Atlas One y si tiene el acceso activo.</p>
+          <p className="text-sm text-muted-foreground">
+            Quién usa Atlas One, si pagó la suscripción y si tiene el acceso activo.
+          </p>
         </div>
       </div>
 
@@ -119,6 +206,11 @@ export default function AdminCuentasPage() {
                   <p className="truncate">{a.owner_name || "—"}</p>
                   <p className="truncate text-muted-foreground">{a.owner_email || "—"}</p>
                 </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <PaymentBadge account={a} />
+                  {a.last_payment_at && <span>Último pago: {formatDay(a.last_payment_at)}</span>}
+                </div>
+                <div className="flex gap-2">{paymentButtons(a, "lg")}</div>
                 <button
                   type="button"
                   disabled={updatingId === a.owner_id || !a.owner_id}
@@ -140,26 +232,28 @@ export default function AdminCuentasPage() {
       </div>
 
       {/* Desktop: tabla */}
-      <div className="hidden overflow-hidden rounded-xl border border-cyan-500/10 bg-card md:block">
-        <table className="w-full table-fixed">
+      <div className="hidden overflow-x-auto rounded-xl border border-cyan-500/10 bg-card md:block">
+        <table className="w-full">
           <thead>
             <tr className="border-b border-cyan-500/10 bg-white/[0.03] text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-3">Kiosko / Negocio</th>
-              <th className="hidden px-4 py-3 sm:table-cell">Dueño</th>
-              <th className="w-[120px] px-4 py-3 text-center">Estado</th>
-              <th className="w-[140px] px-4 py-3 text-right">Acción</th>
+              <th className="px-4 py-3">Dueño</th>
+              <th className="px-4 py-3">Suscripción</th>
+              <th className="px-4 py-3 text-right">Pago</th>
+              <th className="px-4 py-3 text-center">Acceso</th>
+              <th className="px-4 py-3 text-right">Acción</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={4} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   Cargando...
                 </td>
               </tr>
             ) : accounts.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   No hay cuentas todavía.
                 </td>
               </tr>
@@ -168,13 +262,22 @@ export default function AdminCuentasPage() {
                 const suspended = a.access_status === "suspended"
                 return (
                   <tr key={a.kiosko_id} className="border-b border-cyan-500/5">
-                    <td className="px-4 py-3">
+                    <td className="max-w-[220px] px-4 py-3">
                       <p className="truncate text-sm font-medium text-foreground">{a.kiosko_name}</p>
                       <p className="truncate text-xs text-muted-foreground">{a.business_name || "—"}</p>
                     </td>
-                    <td className="hidden px-4 py-3 sm:table-cell">
+                    <td className="max-w-[220px] px-4 py-3">
                       <p className="truncate text-sm text-muted-foreground">{a.owner_name || "—"}</p>
                       <p className="truncate text-xs text-muted-foreground">{a.owner_email || "—"}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <PaymentBadge account={a} />
+                      {a.last_payment_at && (
+                        <p className="mt-1 text-xs text-muted-foreground">Último pago: {formatDay(a.last_payment_at)}</p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex justify-end gap-2 whitespace-nowrap">{paymentButtons(a, "sm")}</div>
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span
@@ -192,7 +295,7 @@ export default function AdminCuentasPage() {
                         disabled={updatingId === a.owner_id || !a.owner_id}
                         onClick={() => setStatus(a, suspended ? "approved" : "suspended")}
                         className={cn(
-                          "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-50",
+                          "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-50",
                           suspended
                             ? "bg-green-500/15 text-green-400 hover:bg-green-500/25"
                             : "bg-red-500/15 text-red-400 hover:bg-red-500/25",

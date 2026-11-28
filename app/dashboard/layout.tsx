@@ -63,6 +63,7 @@ import { MobileHeader } from "@/components/mobile/mobile-header"
 import { BottomNavigation } from "@/components/mobile/bottom-navigation"
 import { ThemeModeToggle } from "@/components/theme-mode-toggle"
 import { isAdminEmail } from "@/lib/admin"
+import { SubscriptionBanner } from "@/components/dashboard/subscription-banner"
 
 function DashboardSidebar({
   mobileOpen,
@@ -817,6 +818,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           <DashboardHeader />
           <MobileHeader onMenuClick={() => setMobileNavOpen(true)} />
           <main className="flex-1 overflow-y-auto p-4 pb-24 lg:p-8 lg:pb-8 bg-background">
+            <SubscriptionBanner />
             {children}
           </main>
           <BottomNavigation
