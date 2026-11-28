@@ -34,6 +34,16 @@ const PAYMENT_BADGE: Record<SubscriptionState, { label: (a: Account) => string; 
   expired: { label: (a) => `Vencida · ${formatDay(a.paid_until)}`, className: "bg-red-500/15 text-red-400" },
 }
 
+type Filter = "all" | "active" | "pending" | "unregistered" | "suspended"
+
+const FILTERS: { key: Filter; label: string; hint: string; accent: string }[] = [
+  { key: "all", label: "Cuentas", hint: "Registradas en total", accent: "text-foreground" },
+  { key: "active", label: "Al día", hint: "Pagaron este mes", accent: "text-green-500" },
+  { key: "pending", label: "Por cobrar", hint: "Vencidas o por vencer", accent: "text-amber-500" },
+  { key: "unregistered", label: "Sin registrar", hint: "Sin ningún pago marcado", accent: "text-muted-foreground" },
+  { key: "suspended", label: "Suspendidas", hint: "Sin acceso", accent: "text-red-400" },
+]
+
 function PaymentBadge({ account }: { account: Account }) {
   const state = getSubscriptionState(account.paid_until)
   const badge = PAYMENT_BADGE[state]
@@ -52,6 +62,31 @@ export default function AdminCuentasPage() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const [query, setQuery] = useState("")
+  const [filter, setFilter] = useState<Filter>("all")
+
+  const stateOf = (a: Account) => getSubscriptionState(a.paid_until)
+  const counts = {
+    all: accounts.length,
+    active: accounts.filter((a) => stateOf(a) === "active").length,
+    pending: accounts.filter((a) => stateOf(a) === "expired" || stateOf(a) === "due_soon").length,
+    unregistered: accounts.filter((a) => stateOf(a) === "unregistered").length,
+    suspended: accounts.filter((a) => a.access_status === "suspended").length,
+  }
+  const q = query.trim().toLowerCase()
+  const visibleAccounts = accounts.filter((a) => {
+    const s = stateOf(a)
+    const matchesFilter =
+      filter === "all" ||
+      (filter === "active" && s === "active") ||
+      (filter === "pending" && (s === "expired" || s === "due_soon")) ||
+      (filter === "unregistered" && s === "unregistered") ||
+      (filter === "suspended" && a.access_status === "suspended")
+    const matchesQuery =
+      !q ||
+      [a.kiosko_name, a.business_name, a.owner_name, a.owner_email].some((v) => v?.toLowerCase().includes(q))
+    return matchesFilter && matchesQuery
+  })
 
   useEffect(() => {
     const check = async () => {
@@ -177,14 +212,55 @@ export default function AdminCuentasPage() {
         </div>
       </div>
 
+      {/* Resumen: cada tarjeta también filtra la lista */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {FILTERS.map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            onClick={() => setFilter(f.key)}
+            className={cn(
+              "rounded-xl border bg-card p-4 text-left transition-colors",
+              filter === f.key ? "border-cyan-500/60 ring-1 ring-cyan-500/40" : "border-cyan-500/10 hover:border-cyan-500/30",
+            )}
+          >
+            <p className="text-xs text-muted-foreground">{f.label}</p>
+            <p className={cn("mt-1 text-2xl font-bold", f.accent)}>{isLoading ? "–" : counts[f.key]}</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">{f.hint}</p>
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Buscar por kiosko, negocio, dueño o mail..."
+          className="h-10 w-full rounded-lg border border-cyan-500/20 bg-card px-3 text-sm text-foreground placeholder:text-muted-foreground sm:max-w-sm"
+        />
+        {(filter !== "all" || q) && (
+          <button
+            type="button"
+            onClick={() => {
+              setFilter("all")
+              setQuery("")
+            }}
+            className="text-xs font-medium text-cyan-500 hover:underline"
+          >
+            Ver todas ({counts.all})
+          </button>
+        )}
+      </div>
+
       {/* Mobile: cards */}
       <div className="space-y-3 md:hidden">
         {isLoading ? (
           <p className="px-4 py-8 text-center text-sm text-muted-foreground">Cargando...</p>
-        ) : accounts.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">No hay cuentas todavía.</p>
+        ) : visibleAccounts.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-muted-foreground">{accounts.length === 0 ? "No hay cuentas todavía." : "Ninguna cuenta coincide con el filtro."}</p>
         ) : (
-          accounts.map((a) => {
+          visibleAccounts.map((a) => {
             const suspended = a.access_status === "suspended"
             return (
               <div key={a.kiosko_id} className="rounded-xl border border-cyan-500/10 bg-card p-4 space-y-3">
@@ -251,14 +327,14 @@ export default function AdminCuentasPage() {
                   Cargando...
                 </td>
               </tr>
-            ) : accounts.length === 0 ? (
+            ) : visibleAccounts.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                  No hay cuentas todavía.
+                  {accounts.length === 0 ? "No hay cuentas todavía." : "Ninguna cuenta coincide con el filtro."}
                 </td>
               </tr>
             ) : (
-              accounts.map((a) => {
+              visibleAccounts.map((a) => {
                 const suspended = a.access_status === "suspended"
                 return (
                   <tr key={a.kiosko_id} className="border-b border-cyan-500/5">

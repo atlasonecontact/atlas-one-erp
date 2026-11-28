@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { AlertTriangle, Clock, X } from "lucide-react"
+import { Bell, X } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 import { formatDay, getSubscriptionState, type SubscriptionState } from "@/lib/subscription"
@@ -45,27 +45,28 @@ export function SubscriptionBanner() {
     }
   }
 
+  // Tono de recordatorio amable, no de reclamo: nada de "venció" ni rojo.
   return (
     <div
-      role="alert"
+      role="status"
       className={cn(
         "mb-4 flex items-start gap-3 rounded-lg border px-4 py-3 text-sm",
         expired
-          ? "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-300"
-          : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+          ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+          : "border-cyan-500/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300",
       )}
     >
-      {expired ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> : <Clock className="mt-0.5 h-4 w-4 shrink-0" />}
+      <Bell className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="min-w-0 flex-1">
         <p className="font-semibold">
-          {expired ? `Tu suscripción venció el ${formatDay(paidUntil)}` : `Tu suscripción vence el ${formatDay(paidUntil)}`}
+          {expired ? "Recordá abonar tu suscripción" : "Recordatorio de tu suscripción"}
         </p>
         <p className="mt-0.5 opacity-90">
           {expired
-            ? "Pagá la suscripción para seguir usando Atlas One sin interrupciones."
-            : "Acordate de pagar la suscripción antes de esa fecha."}{" "}
+            ? "Tenés pendiente el pago de tu suscripción a Atlas One. ¡Gracias por elegirnos!"
+            : `Te recordamos abonar tu suscripción a Atlas One antes del ${formatDay(paidUntil)}. ¡Gracias por seguir con nosotros!`}{" "}
           <a href={`mailto:${CONTACT_EMAIL}?subject=Pago%20de%20suscripci%C3%B3n%20Atlas%20One`} className="font-semibold underline">
-            Contactanos para pagar
+            Coordinar el pago
           </a>
         </p>
       </div>
