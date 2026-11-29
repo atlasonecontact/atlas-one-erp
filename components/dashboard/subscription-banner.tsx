@@ -1,28 +1,22 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Bell, X } from "lucide-react"
+import { Bell } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 import { formatDay, getSubscriptionState, type SubscriptionState } from "@/lib/subscription"
 
 const CONTACT_EMAIL = "atlasonecontact@gmail.com"
-const DISMISS_KEY = "atlas.subscriptionBanner.dismissed"
 
 // Cartel para el DUEÑO de la cuenta cuando la suscripción está por vencer o venció.
 // El estado lo marca el admin a mano desde /dashboard/admin/cuentas (script 241).
-// No bloquea nada: se puede cerrar, y vuelve a aparecer en la próxima sesión.
+// No bloquea el uso de la app, pero tampoco se puede cerrar: desaparece solo
+// cuando el admin marca el pago.
 export function SubscriptionBanner() {
   const [state, setState] = useState<SubscriptionState>("unregistered")
   const [paidUntil, setPaidUntil] = useState<string | null>(null)
-  const [dismissed, setDismissed] = useState(false)
 
   useEffect(() => {
-    try {
-      setDismissed(window.sessionStorage.getItem(DISMISS_KEY) === "1")
-    } catch {
-      // sin sessionStorage el cartel simplemente no recuerda que se cerró
-    }
     const supabase = createClient()
     supabase.rpc("my_subscription_status").then(({ data, error }) => {
       // Error (ej: todavía no se corrió el script 241) o sin fila = no mostrar nada.
@@ -33,17 +27,9 @@ export function SubscriptionBanner() {
     })
   }, [])
 
-  if (dismissed || (state !== "expired" && state !== "due_soon")) return null
+  if (state !== "expired" && state !== "due_soon") return null
 
   const expired = state === "expired"
-  const dismiss = () => {
-    setDismissed(true)
-    try {
-      window.sessionStorage.setItem(DISMISS_KEY, "1")
-    } catch {
-      // ignorar
-    }
-  }
 
   // Tono de recordatorio amable, no de reclamo: nada de "venció" ni rojo.
   return (
@@ -70,9 +56,6 @@ export function SubscriptionBanner() {
           </a>
         </p>
       </div>
-      <button type="button" onClick={dismiss} className="shrink-0 opacity-70 hover:opacity-100" title="Cerrar">
-        <X className="h-4 w-4" />
-      </button>
     </div>
   )
 }
