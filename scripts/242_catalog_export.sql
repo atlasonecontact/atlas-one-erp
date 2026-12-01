@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS catalog_export_history (
   products_count         integer NOT NULL DEFAULT 0,
   excluded_count         integer NOT NULL DEFAULT 0,
   warnings_count         integer NOT NULL DEFAULT 0,
-  exported_by            uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE SET NULL,
+  exported_by            uuid DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE SET NULL,
   exported_by_name       text,
   configuration_snapshot jsonb NOT NULL,
   headers                jsonb NOT NULL,
