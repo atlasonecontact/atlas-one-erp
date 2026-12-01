@@ -32,6 +32,7 @@ import {
   Beer,
   ScanLine,
   RotateCcw,
+  FileDown,
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useToast } from "@/components/ui/toast-provider"
@@ -719,6 +720,16 @@ export default function ProductosPage() {
             <ScanLine className="w-4 h-4 mr-2" />
             Buscar con scanner
           </Button>
+          {permissions.can_export_catalog && (
+            <Button
+              variant="outline"
+              onClick={() => router.push("/dashboard/productos/exportar")}
+              className="border-primary/30 text-muted-foreground hover:text-foreground bg-transparent"
+            >
+              <FileDown className="w-4 h-4 mr-2" />
+              Exportar productos
+            </Button>
+          )}
           {permissions.can_manage_inventory && (
             <>
               <Button

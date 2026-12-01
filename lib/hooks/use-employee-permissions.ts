@@ -19,6 +19,10 @@ export type EmployeePermissions = {
   can_approve_internal_orders: boolean
   can_view_products: boolean
   can_manage_employees: boolean
+  /** Exportar catalogo, descargar y ver historial (catalog.export.view/create/download/view_history). */
+  can_export_catalog: boolean
+  /** Crear/editar configuraciones de precios por plataforma (catalog.export.manage_pricing/manage_templates). */
+  can_manage_export_pricing: boolean
 }
 
 export const DEFAULT_EMPLOYEE_PERMISSIONS: EmployeePermissions = {
@@ -37,6 +41,8 @@ export const DEFAULT_EMPLOYEE_PERMISSIONS: EmployeePermissions = {
   can_approve_internal_orders: false,
   can_view_products: true,
   can_manage_employees: false,
+  can_export_catalog: false,
+  can_manage_export_pricing: false,
 }
 
 const OWNER_PERMISSIONS: EmployeePermissions = Object.fromEntries(

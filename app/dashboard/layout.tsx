@@ -40,6 +40,7 @@ import {
   PiggyBank,
   ShieldAlert,
   ImageIcon,
+  FileDown,
 } from "lucide-react"
 import { ThemeProvider } from "@/lib/theme-context"
 import { useTheme } from "@/lib/theme-context"
@@ -178,6 +179,7 @@ function DashboardSidebar({
         { href: "/dashboard/productos", label: "Catálogo", icon: Package },
         { href: "/dashboard/productos/visual", label: "Catálogo Visual", icon: ImageIcon },
         { href: "/dashboard/productos/promociones", label: "Promociones", icon: Gift },
+        { href: "/dashboard/productos/exportar", label: "Exportar catálogo", icon: FileDown },
       ],
     },
     {

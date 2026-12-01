@@ -126,6 +126,8 @@ const ROLE_PRESETS: Record<string, { label: string; emoji: string; permissions: 
       can_view_products: true,
       can_view_reports: true,
       can_manage_employees: true,
+      can_export_catalog: true,
+      can_manage_export_pricing: false,
     },
   },
   administrador: {
@@ -148,6 +150,7 @@ const PERMISSION_GROUPS: { label: string; keys: (keyof EmployeePermissions)[] }[
   },
   { label: "Reportes", keys: ["can_view_reports"] },
   { label: "Empleados", keys: ["can_manage_employees"] },
+  { label: "Exportar catálogo", keys: ["can_export_catalog", "can_manage_export_pricing"] },
 ]
 
 type EmployeeModalProps = {
@@ -1362,6 +1365,46 @@ export function EmployeeModal({ open, onClose, employee, onSuccess, kioskoId }: 
                         Puede gestionar empleados
                       </label>
                       <p className="text-xs text-muted-foreground">Ver y editar otros empleados</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center space-x-3 p-3 rounded-lg bg-muted hover:bg-accent transition-colors">
+                    <Checkbox
+                      id="can_export_catalog"
+                      checked={formData.permissions.can_export_catalog}
+                      onCheckedChange={(checked) =>
+                        setFormData({
+                          ...formData,
+                          permissions: { ...formData.permissions, can_export_catalog: checked as boolean },
+                        })
+                      }
+                      className="border-cyan-500/30 data-[state=checked]:bg-cyan-500"
+                    />
+                    <div>
+                      <label htmlFor="can_export_catalog" className="text-sm text-foreground cursor-pointer block">
+                        📤 Exportar catálogo
+                      </label>
+                      <p className="text-xs text-muted-foreground">Descargar listas de productos y ver el historial</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center space-x-3 p-3 rounded-lg bg-muted hover:bg-accent transition-colors">
+                    <Checkbox
+                      id="can_manage_export_pricing"
+                      checked={formData.permissions.can_manage_export_pricing}
+                      onCheckedChange={(checked) =>
+                        setFormData({
+                          ...formData,
+                          permissions: { ...formData.permissions, can_manage_export_pricing: checked as boolean },
+                        })
+                      }
+                      className="border-cyan-500/30 data-[state=checked]:bg-cyan-500"
+                    />
+                    <div>
+                      <label htmlFor="can_manage_export_pricing" className="text-sm text-foreground cursor-pointer block">
+                        Puede definir precios por plataforma
+                      </label>
+                      <p className="text-xs text-muted-foreground">Crear y editar los aumentos para Rappi, PedidosYa, etc.</p>
                     </div>
                   </div>
                 </div>
