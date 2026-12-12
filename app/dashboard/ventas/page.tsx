@@ -18,6 +18,19 @@ import { useScanner } from "@/lib/hooks/use-scanner"
 import { CameraScanner } from "@/components/mobile/camera-scanner"
 import { useToast } from "@/components/ui/toast-provider"
 import { enqueueSale, flushQueuedSales } from "@/lib/offline/sales-queue"
+import { findByCode, normalizeBarcode } from "@/lib/products/barcode-match"
+
+// Fila de "products" -> producto de la grilla del POS.
+const mapDbProduct = (p: any) => ({
+  id: p.id,
+  name: p.name,
+  category: p.category || "Sin categoría",
+  price: p.price || 0,
+  stock: p.stock_quantity || 0,
+  barcode: p.barcode,
+  sku: p.sku,
+  status: p.stock_quantity <= 0 ? "out_of_stock" : p.stock_quantity <= 10 ? "low_stock" : "active",
+})
 import { cn } from "@/lib/utils"
 import { useTheme } from "@/lib/theme-context"
 import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
@@ -194,9 +207,64 @@ export default function VentasPage() {
   }, [products])
 
   // Scanner integration
+  // Confirma contra la base el precio de un producto recién escaneado. La lista del POS se
+  // carga al abrir la pantalla: si el precio se cambió después (otra pestaña, otro equipo,
+  // aumento masivo), sin esto se seguía cobrando el precio viejo hasta recargar la página.
+  const verifyScannedPrice = useCallback(
+    async (productId: string, shownBasePrice: number) => {
+      const { data } = await supabase
+        .from("products")
+        .select("id, price, stock_quantity, is_active")
+        .eq("id", productId)
+        .maybeSingle()
+      if (!data) return
+      const freshPrice = Number(data.price) || 0
+      const freshStock = data.stock_quantity || 0
+      setProducts((prev) =>
+        prev.map((p) => (p.id === productId ? { ...p, price: freshPrice, stock: freshStock } : p)),
+      )
+      if (freshPrice !== shownBasePrice) {
+        const charged = applySurcharge(freshPrice, productId)
+        setCart((prev) => prev.map((item) => (item.id === productId && !item.isPromotion ? { ...item, price: charged } : item)))
+        toast.info("Precio actualizado", `Se tomó el precio actual: $${charged.toLocaleString("es-AR")}`)
+      }
+    },
+    [supabase, applySurcharge, toast],
+  )
+
+  // Si el código no está en la lista cargada (p. ej. el producto se creó o se le cargó el
+  // código después de abrir el POS), se busca directo en la base antes de decir "no encontrado".
+  const lookupBarcodeInDb = useCallback(
+    async (barcode: string) => {
+      if (!kioskoId) return null
+      const raw = barcode.trim()
+      const candidates = Array.from(new Set([raw, normalizeBarcode(raw)])).filter(Boolean)
+      const { data } = await supabase
+        .from("products")
+        .select("*")
+        .eq("kiosko_id", kioskoId)
+        .or("is_active.is.null,is_active.eq.true")
+        .or(candidates.map((c) => `barcode.eq.${c},sku.eq.${c}`).join(","))
+        .limit(5)
+      let row = data?.[0]
+      if (!row) {
+        // Último intento: el código guardado tiene espacios o ceros de más.
+        const { data: like } = await supabase
+          .from("products")
+          .select("*")
+          .eq("kiosko_id", kioskoId)
+          .or("is_active.is.null,is_active.eq.true")
+          .ilike("barcode", `%${normalizeBarcode(raw)}%`)
+          .limit(10)
+        row = findByCode((like || []) as any[], raw)
+      }
+      return row ? mapDbProduct(row) : null
+    },
+    [kioskoId, supabase],
+  )
+
   const handleBarcodeScanned = useCallback(
-    (barcode: string) => {
-      // Search for product by barcode
+    async (barcode: string) => {
       // Un escaneo siempre deja el buscador limpio y con el foco puesto.
       setSearchInput("")
       setSearchQuery("")
@@ -204,13 +272,7 @@ export default function VentasPage() {
         if (typeof window !== "undefined" && window.innerWidth >= 1024) searchInputRef.current?.focus()
       }
 
-      // displayProducts (no products): ya trae el precio con el recargo horario aplicado si corresponde,
-      // e incluye productos sin stock (para poder avisar bien, en vez de decir "no encontrado").
-      const product = displayProducts.find((p) => p.barcode === barcode || p.id === barcode || p.sku === barcode)
-      const matchByName = product ? null : displayProducts.find((p) => p.name.toLowerCase().includes(barcode.toLowerCase()))
-      const found = product || matchByName
-
-      if (found) {
+      const announce = (found: any) => {
         addToCart(found)
         if (found.stock <= 0) {
           toast.warning("Agregado sin stock registrado", `"${found.name}" x1 — revisar el conteo de stock`)
@@ -221,6 +283,29 @@ export default function VentasPage() {
           const remaining = found.stock - alreadyInCart - 1
           toast.success("Producto agregado", `${found.name} · Stock: ${found.stock} → ${remaining}`)
         }
+      }
+
+      // displayProducts (no products): ya trae el precio con el recargo horario aplicado si corresponde,
+      // e incluye productos sin stock (para poder avisar bien, en vez de decir "no encontrado").
+      // La búsqueda tolera espacios y ceros de más en el código (ver lib/products/barcode-match).
+      const product = findByCode(displayProducts, barcode)
+      const matchByName = product ? null : displayProducts.find((p) => p.name.toLowerCase().includes(barcode.toLowerCase()))
+      const found = product || matchByName
+
+      if (found) {
+        announce(found)
+        refocus()
+        if (!found.isPromotion) {
+          const base = products.find((p) => p.id === found.id)
+          if (base) verifyScannedPrice(found.id, base.price).catch(() => {})
+        }
+        return
+      }
+
+      const fromDb = await lookupBarcodeInDb(barcode).catch(() => null)
+      if (fromDb) {
+        setProducts((prev) => (prev.some((p) => p.id === fromDb.id) ? prev : [...prev, fromDb]))
+        announce({ ...fromDb, price: applySurcharge(fromDb.price, fromDb.id) })
       } else {
         toast.warning("Producto no encontrado", `Código: ${barcode}`, {
           label: "Crear producto con este código",
@@ -229,7 +314,7 @@ export default function VentasPage() {
       }
       refocus()
     },
-    [displayProducts, toast, router],
+    [displayProducts, products, toast, router, verifyScannedPrice, lookupBarcodeInDb, applySurcharge],
   )
 
   const {
@@ -470,27 +555,26 @@ export default function VentasPage() {
         // stock > 0, un producto recién creado sin stock cargado directamente no existiría
         // acá, y ni el escáner ni la grilla lo encontrarían (aunque esté bien guardado en
         // la base). La grilla ya sabe mostrar "Sin stock" y bloquear el agregado.
-        const { data: productsData, error } = await supabase
-          .from("products")
-          .select("*")
-          .eq("kiosko_id", kiosko_id)
-          // is_active NULL se trata como activo (productos viejos de antes de que existiera la columna).
-          .or("is_active.is.null,is_active.eq.true")
-          .order("name")
-
-        if (error) throw error
+        // Se pide de a 1000: Supabase devuelve como máximo 1000 filas por consulta, y con más
+        // productos los últimos (por nombre) quedaban afuera y el escáner decía "no encontrado".
+        const productsData: any[] = []
+        for (let from = 0; ; from += 1000) {
+          const { data: page, error } = await supabase
+            .from("products")
+            .select("*")
+            .eq("kiosko_id", kiosko_id)
+            // is_active NULL se trata como activo (productos viejos de antes de que existiera la columna).
+            .or("is_active.is.null,is_active.eq.true")
+            .order("name")
+            .order("id")
+            .range(from, from + 999)
+          if (error) throw error
+          productsData.push(...(page || []))
+          if (!page || page.length < 1000) break
+        }
 
         if (productsData) {
-          const mappedProducts = productsData.map((p: any) => ({
-            id: p.id,
-            name: p.name,
-            category: p.category || "Sin categoría",
-            price: p.price || 0,
-            stock: p.stock_quantity || 0,
-            barcode: p.barcode,
-            sku: p.sku,
-            status: p.stock_quantity <= 0 ? "out_of_stock" : p.stock_quantity <= 10 ? "low_stock" : "active",
-          }))
+          const mappedProducts = productsData.map(mapDbProduct)
           setProducts(mappedProducts)
 
           if (typeof window !== "undefined") {
@@ -578,6 +662,23 @@ export default function VentasPage() {
     },
     [supabase],
   )
+
+  // Mantiene la lista al día sin recargar la página: al volver a la pestaña/app y cada 2 minutos.
+  // Así un aumento de precios o un producto nuevo cargado desde otro lado llega solo al POS.
+  useEffect(() => {
+    if (!kioskoId || typeof window === "undefined") return
+    const refresh = () => {
+      if (document.visibilityState === "visible" && window.navigator.onLine) loadProducts(kioskoId)
+    }
+    const id = setInterval(refresh, 120_000)
+    window.addEventListener("focus", refresh)
+    document.addEventListener("visibilitychange", refresh)
+    return () => {
+      clearInterval(id)
+      window.removeEventListener("focus", refresh)
+      document.removeEventListener("visibilitychange", refresh)
+    }
+  }, [kioskoId, loadProducts])
 
   const syncOfflineSales = useCallback(async () => {
     if (typeof window === "undefined") return

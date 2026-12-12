@@ -386,7 +386,7 @@ export default function ProductosPage() {
       stock_quantity: finalStock,
       min_stock_level: product.min_stock ?? null,
       max_stock_level: product.max_stock ?? null,
-      barcode: product.barcode || null,
+      barcode: product.barcode?.trim() || null,
       track_expiration: product.track_expiration || false,
       expiration_date: product.expiration_date || null,
     }
@@ -603,33 +603,48 @@ export default function ProductosPage() {
     setSyncing(true)
 
     try {
-      // Update prices in batches of 50 for better performance
-      const BATCH_SIZE = 50
+      // Se actualiza de a 20 en paralelo. Cada update pide de vuelta la fila (.select) para
+      // confirmar que se guardó: antes los errores de Supabase no se revisaban (no lanzan
+      // excepción, vienen en { error }), así que la pantalla mostraba el precio nuevo aunque
+      // en la base hubiera quedado el viejo, y el POS seguía cobrando el anterior.
+      const BATCH_SIZE = 20
+      const failed: string[] = []
 
       for (let i = 0; i < productIds.length; i += BATCH_SIZE) {
         const batchIds = productIds.slice(i, i + BATCH_SIZE)
-
-        // Use Promise.all for parallel updates within each batch
-        await Promise.all(
-          batchIds.map((id) =>
-            supabase
-              .from("products")
-              .update({
-                price: newPrices[id],
-                updated_at: new Date().toISOString(),
-              })
-              .eq("id", id),
-          ),
+        const results = await Promise.all(
+          batchIds.map(async (id) => {
+            const attempt = () =>
+              supabase
+                .from("products")
+                .update({ price: newPrices[id], updated_at: new Date().toISOString() })
+                .eq("id", id)
+                .select("id")
+            let res = await attempt()
+            if (res.error || !res.data?.length) res = await attempt() // un reintento
+            return { id, ok: !res.error && !!res.data?.length }
+          }),
         )
+        results.forEach((r) => !r.ok && failed.push(r.id))
       }
 
-      // Update local state
-      setProducts((prev) => prev.map((p) => (productIds.includes(p.id) ? { ...p, price: newPrices[p.id] } : p)))
-
+      // La lista se vuelve a leer de la base: lo que se ve es lo que quedó guardado de verdad.
+      await fetchProducts()
       setSelectedProducts([])
+
+      if (failed.length > 0) {
+        toast.error(
+          "Algunos precios no se guardaron",
+          `${failed.length} de ${productIds.length} productos quedaron con el precio anterior. Volvé a aplicar el ajuste a esos productos.`,
+        )
+        setSelectedProducts(failed)
+      } else {
+        toast.success("Precios actualizados", `${productIds.length} productos con precio nuevo`)
+      }
     } catch (error) {
       console.error("Error updating prices:", error)
       toast.error("Error al actualizar precios", "Intentá nuevamente en unos segundos")
+      await fetchProducts()
     } finally {
       setSyncing(false)
     }
