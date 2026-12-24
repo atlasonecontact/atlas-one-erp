@@ -948,11 +948,12 @@ export default function ProductosPage() {
               </p>
             ) : (
               paginatedProducts.map((product) => (
-                <div key={product.id} className="p-4 space-y-3">
-                  <div className="flex items-start gap-3">
+                <div key={product.id} className="px-3 py-2.5">
+                  <div className="flex items-start gap-2.5">
                     <button
                       onClick={() => toggleProductSelection(product.id)}
-                      className="mt-1 text-muted-foreground hover:text-foreground transition-colors"
+                      className="mt-0.5 text-muted-foreground hover:text-foreground transition-colors"
+                      aria-label="Seleccionar producto"
                     >
                       {selectedProducts.includes(product.id) ? (
                         <CheckSquare className="w-5 h-5 text-primary" />
@@ -960,72 +961,65 @@ export default function ProductosPage() {
                         <Square className="w-5 h-5" />
                       )}
                     </button>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-foreground font-semibold break-words">{product.name}</p>
-                      {product.barcode && <p className="text-xs text-muted-foreground font-mono">{product.barcode}</p>}
-                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    {/* Tocar el producto abre la edicion */}
+                    <button type="button" onClick={() => handleEdit(product)} className="flex-1 min-w-0 text-left">
+                      <p className="text-sm text-foreground font-semibold leading-snug line-clamp-2">{product.name}</p>
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 mt-1">
                         {product.is_active === false && (
-                          <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                          <span className="rounded-full border border-border bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
                             Desactivado
                           </span>
                         )}
-                        <span className={`rounded-full border bg-gradient-to-r px-2 py-0.5 text-xs ${getCategoryColor(product.category)}`}>
+                        <span className={`rounded-full border bg-gradient-to-r px-1.5 py-0.5 text-[11px] ${getCategoryColor(product.category)}`}>
                           {product.category}
                         </span>
-                        {product.brand && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">{product.brand}</span>}
-                        {product.subcategory && (
-                          <span className="rounded-full border border-cyan-500/20 bg-cyan-500/10 px-2 py-0.5 text-xs text-cyan-400">
-                            {product.subcategory}
-                          </span>
+                        {product.cost > 0 ? (
+                          <span className="text-[11px] text-muted-foreground">Costo {formatMoney(product.cost)}</span>
+                        ) : (
+                          <span className="text-[11px] text-amber-400">Sin costo</span>
+                        )}
+                      </div>
+                    </button>
+                    <div className="shrink-0 text-right">
+                      <p className="text-sm text-primary font-semibold">{formatMoney(product.price)}</p>
+                      <p className={`text-xs ${product.stock <= 0 ? "text-red-400" : product.stock <= 10 ? "text-yellow-400" : "text-muted-foreground"}`}>
+                        {product.stock} un.
+                      </p>
+                      <div className="flex items-center justify-end gap-1 mt-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleEdit(product)}
+                          className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                          aria-label="Editar"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </Button>
+                        {product.is_active === false ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleReactivate(product.id)}
+                            className="h-8 px-2 text-xs text-green-400 hover:bg-green-500/10"
+                          >
+                            Reactivar
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              // en el celular el boton es chico: se confirma para no borrar sin querer
+                              if (window.confirm(`¿Eliminar "${product.name}"?`)) handleDelete(product.id)
+                            }}
+                            className="h-8 w-8 text-red-400/80 hover:text-red-400 hover:bg-red-500/10"
+                            aria-label="Eliminar"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
                         )}
                       </div>
                     </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 text-sm">
-                    <div>
-                      <p className="text-xs text-muted-foreground">Precio</p>
-                      <p className="text-primary font-semibold">{formatMoney(product.price)}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Costo</p>
-                      {product.cost > 0 ? (
-                        <p className="text-foreground">{formatMoney(product.cost)}</p>
-                      ) : (
-                        <p className="text-amber-400">Sin costo</p>
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Stock</p>
-                      <p className={product.stock <= 0 ? "text-red-400" : product.stock <= 10 ? "text-yellow-400" : "text-foreground"}>
-                        {product.stock} un.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button variant="outline" size="sm" onClick={() => handleEdit(product)} className="flex-1 border-primary/30 gap-1.5">
-                      <Edit2 className="w-4 h-4" />
-                      Editar
-                    </Button>
-                    {product.is_active === false ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleReactivate(product.id)}
-                        className="flex-1 border-green-500/30 text-green-400 hover:bg-green-500/10 gap-1.5"
-                      >
-                        Reactivar
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleDelete(product.id)}
-                        className="flex-1 border-red-500/30 text-red-400 hover:bg-red-500/10 gap-1.5"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                        Eliminar
-                      </Button>
-                    )}
                   </div>
                 </div>
               ))

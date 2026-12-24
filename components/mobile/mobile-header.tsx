@@ -28,7 +28,7 @@ export function MobileHeader({ userName, showSearch = true, onMenuClick }: Mobil
       className="sticky top-0 z-40 bg-background/95 backdrop-blur-xl border-b safe-area-top lg:hidden"
       style={{ borderColor: config.border }}
     >
-      <div className="flex items-center justify-between px-4 py-3">
+      <div className="flex items-center justify-between px-2 sm:px-4 py-2 sm:py-3 gap-1">
         {/* Left - Logo or Search */}
         {isSearchOpen ? (
           <div className="flex-1 flex items-center gap-2">
@@ -70,15 +70,15 @@ export function MobileHeader({ userName, showSearch = true, onMenuClick }: Mobil
             </Button>
 
             {/* Logo */}
-            <AtlasLogo variant="icon" className="w-8 h-8 ml-1" />
+            <AtlasLogo variant="icon" className="w-7 h-7 sm:w-8 sm:h-8 ml-0.5 shrink-0" />
 
             {/* Center - Kiosko selector */}
-            <div className="flex-1 mx-3">
+            <div className="flex-1 min-w-0 mx-1 sm:mx-3">
               <KioskoSelector />
             </div>
 
             {/* Right - Actions */}
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0 sm:gap-1 shrink-0">
               {showSearch && (
                 <Button
                   variant="ghost"

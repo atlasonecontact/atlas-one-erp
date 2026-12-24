@@ -236,13 +236,13 @@ export default function ComprasPage() {
       </div>
 
       {/* Purchases table */}
-      <div className="rounded-xl border border-cyan-500/10 bg-card overflow-hidden">
+      <div className="rounded-xl border border-cyan-500/10 bg-card overflow-x-auto">
         <table className="w-full">
           <thead>
             <tr className="border-b border-cyan-500/10">
-              <th className="text-left text-sm font-medium text-muted-foreground p-4">ID</th>
+              <th className="hidden sm:table-cell text-left text-sm font-medium text-muted-foreground p-4">ID</th>
               <th className="text-left text-sm font-medium text-muted-foreground p-4">Proveedor</th>
-              <th className="text-left text-sm font-medium text-muted-foreground p-4">Fecha</th>
+              <th className="hidden sm:table-cell text-left text-sm font-medium text-muted-foreground p-4">Fecha</th>
               <th className="text-left text-sm font-medium text-muted-foreground p-4">Total</th>
               <th className="text-left text-sm font-medium text-muted-foreground p-4">Estado</th>
               <th className="text-right text-sm font-medium text-muted-foreground p-4">Acciones</th>
@@ -265,11 +265,11 @@ export default function ComprasPage() {
             ) : (
               filteredPurchases.map((purchase) => (
                 <tr key={purchase.id} className="border-b border-cyan-500/5 hover:bg-muted transition-colors">
-                  <td className="p-4">
+                  <td className="hidden sm:table-cell p-4">
                     <span className="text-cyan-400 font-mono">{purchase.purchase_number}</span>
                   </td>
                   <td className="p-4 text-foreground font-medium">{purchase.supplier_name}</td>
-                  <td className="p-4 text-muted-foreground">{formatDate(purchase.created_at)}</td>
+                  <td className="hidden sm:table-cell p-4 text-muted-foreground">{formatDate(purchase.created_at)}</td>
                   <td className="p-4 text-foreground">${Number(purchase.total_amount).toLocaleString()}</td>
                   <td className="p-4">
                     <span

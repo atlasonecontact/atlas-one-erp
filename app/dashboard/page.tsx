@@ -182,7 +182,7 @@ export default function DashboardPage() {
                 <div className="h-9 w-32 rounded bg-accent animate-pulse" />
               ) : (
                 <>
-                  <p className="text-3xl font-bold text-foreground">{formatCurrency(data.todaySales)}</p>
+                  <p className="text-2xl sm:text-3xl font-bold text-foreground break-words">{formatCurrency(data.todaySales)}</p>
                   <p
                     className={`text-sm mt-1 flex items-center gap-1 ${data.todaySalesChange >= 0 ? "text-green-400" : "text-red-400"}`}
                   >

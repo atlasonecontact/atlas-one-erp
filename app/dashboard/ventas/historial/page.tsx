@@ -432,16 +432,16 @@ export default function HistorialVentasPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="rounded-xl border border-cyan-500/10 bg-card p-3 sm:p-4 min-w-0">
           <p className="text-xs text-muted-foreground">Ventas</p>
           <p className="text-xl font-bold text-foreground">{summary.count}</p>
         </div>
-        <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
+        <div className="rounded-xl border border-cyan-500/10 bg-card p-3 sm:p-4 min-w-0">
           <p className="text-xs text-muted-foreground">Total vendido</p>
-          <p className="text-xl font-bold text-green-400">{formatCurrency(summary.total)}</p>
+          <p className="text-sm sm:text-xl font-bold text-green-400 break-words">{formatCurrency(summary.total)}</p>
         </div>
-        <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
+        <div className="rounded-xl border border-cyan-500/10 bg-card p-3 sm:p-4 min-w-0">
           <p className="text-xs text-muted-foreground">Anuladas</p>
           <p className="text-xl font-bold text-red-400">{summary.voided}</p>
         </div>

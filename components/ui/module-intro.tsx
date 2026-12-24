@@ -24,7 +24,13 @@ export function ModuleIntro({ id, title = "¿Qué es esta pantalla?", children, 
 
   useEffect(() => {
     try {
-      setCollapsed(window.localStorage.getItem(STORAGE_PREFIX + id) === "1")
+      const guardado = window.localStorage.getItem(STORAGE_PREFIX + id)
+      if (guardado !== null) {
+        setCollapsed(guardado === "1")
+      } else {
+        // En el celular arranca cerrado (ocupa mucha pantalla); en la compu, abierto como siempre.
+        setCollapsed(window.matchMedia("(max-width: 1023px)").matches)
+      }
     } catch {
       // localStorage no disponible: se queda abierto, no es critico.
     }

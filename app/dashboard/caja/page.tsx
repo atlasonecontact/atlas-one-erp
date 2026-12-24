@@ -499,7 +499,7 @@ export default function CajaPage() {
 
       {/* Status Card */}
       <div
-        className={`rounded-xl border p-6 ${isOpen ? "border-green-500/30 bg-green-500/10" : "border-red-500/30 bg-red-500/10"}`}
+        className={`rounded-xl border p-4 md:p-6 ${isOpen ? "border-green-500/30 bg-green-500/10" : "border-red-500/30 bg-red-500/10"}`}
       >
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-4">
@@ -524,7 +524,7 @@ export default function CajaPage() {
           </div>
           <div className="text-right">
             <p className="text-sm text-muted-foreground">Efectivo esperado en caja</p>
-            <p className="text-3xl font-bold text-foreground">{formatCurrency(currentBalance)}</p>
+            <p className="text-2xl md:text-3xl font-bold text-foreground break-words">{formatCurrency(currentBalance)}</p>
           </div>
         </div>
       </div>

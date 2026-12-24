@@ -1275,8 +1275,24 @@ export default function VentasPage() {
             </div>
           )}
 
-          {/* Categorias: se acomodan en varias filas, sin scroll lateral */}
-          <div className="flex flex-wrap gap-2 mb-4 lg:mb-6">
+          {/* Celular: las categorias van en un desplegable de una linea, asi los productos se ven enseguida */}
+          <div className="lg:hidden mb-3">
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              aria-label="Categoría"
+              className="w-full h-11 rounded-xl px-3 text-base bg-card text-foreground border border-cyan-500/20"
+            >
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat === "all" ? "Todas las categorías" : cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Compu: categorias en varias filas, sin scroll lateral */}
+          <div className="hidden lg:flex flex-wrap gap-2 mb-4 lg:mb-6">
             {categories.map((cat) => (
               <button
                 key={cat}

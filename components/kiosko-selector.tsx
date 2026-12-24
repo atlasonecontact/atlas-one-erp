@@ -131,10 +131,10 @@ export function KioskoSelector() {
   // Employee with a single kiosko - show simple view with employee badge
   if (isEmployee && kioscos.length === 1) {
     return (
-      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-accent">
-        <Building2 className="w-4 h-4 text-cyan-400" />
-        <div className="flex flex-col">
-          <span className="text-sm text-foreground font-medium">{selectedKiosko?.name}</span>
+      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-accent min-w-0 max-w-full">
+        <Building2 className="w-4 h-4 text-cyan-400 shrink-0" />
+        <div className="flex flex-col min-w-0">
+          <span className="text-sm text-foreground font-medium truncate">{selectedKiosko?.name}</span>
           <div className="flex items-center gap-1">
             <User className="w-3 h-3 text-green-400" />
             <span className="text-xs text-green-400">Empleado</span>
@@ -146,11 +146,11 @@ export function KioskoSelector() {
 
   if (kioscos.length === 1) {
     return (
-      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-accent">
-        <Building2 className="w-4 h-4 text-cyan-400" />
-        <div className="flex flex-col">
-          <span className="text-sm text-foreground font-medium">{selectedKiosko?.name}</span>
-          <span className="text-xs text-muted-foreground">{selectedKiosko?.location}</span>
+      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-accent min-w-0 max-w-full">
+        <Building2 className="w-4 h-4 text-cyan-400 shrink-0" />
+        <div className="flex flex-col min-w-0">
+          <span className="text-sm text-foreground font-medium truncate">{selectedKiosko?.name}</span>
+          <span className="hidden sm:block text-xs text-muted-foreground truncate">{selectedKiosko?.location}</span>
         </div>
       </div>
     )
@@ -159,13 +159,13 @@ export function KioskoSelector() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="flex items-center gap-2 hover:bg-accent">
-          <Building2 className="w-4 h-4 text-cyan-400" />
-          <div className="flex flex-col items-start">
-            <span className="text-sm text-foreground font-medium">{selectedKiosko?.name || "Seleccionar kiosco"}</span>
-            {selectedKiosko && <span className="text-xs text-muted-foreground">{selectedKiosko.location}</span>}
+        <Button variant="ghost" className="flex items-center gap-2 hover:bg-accent min-w-0 max-w-full px-2">
+          <Building2 className="w-4 h-4 text-cyan-400 shrink-0" />
+          <div className="flex flex-col items-start min-w-0">
+            <span className="text-sm text-foreground font-medium truncate max-w-full">{selectedKiosko?.name || "Seleccionar kiosco"}</span>
+            {selectedKiosko && <span className="hidden sm:block text-xs text-muted-foreground truncate max-w-full">{selectedKiosko.location}</span>}
           </div>
-          <ChevronDown className="w-4 h-4 text-muted-foreground" />
+          <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64 bg-card border-cyan-500/20">

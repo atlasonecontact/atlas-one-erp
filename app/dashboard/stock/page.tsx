@@ -295,16 +295,16 @@ export default function StockPage() {
       </div>
 
       {/* Top KPI Row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="rounded-xl border border-cyan-500/10 bg-gradient-to-br from-cyan-500/10 to-cyan-500/5 p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-sm text-muted-foreground">Stock Total</span>
-            <div className="w-10 h-10 rounded-lg bg-cyan-500/20 flex items-center justify-center">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+        <div className="rounded-xl border border-cyan-500/10 bg-gradient-to-br from-cyan-500/10 to-cyan-500/5 p-3 md:p-5">
+          <div className="flex items-center justify-between gap-2 mb-2 md:mb-3">
+            <span className="text-xs md:text-sm text-muted-foreground">Stock Total</span>
+            <div className="w-8 h-8 md:w-10 md:h-10 shrink-0 rounded-lg bg-cyan-500/20 flex items-center justify-center">
               <Package className="w-5 h-5 text-cyan-400" />
             </div>
           </div>
-          <p className="text-3xl font-bold text-foreground">{totalStock.toLocaleString()}</p>
-          <div className="flex items-center gap-2 mt-2">
+          <p className="text-2xl md:text-3xl font-bold text-foreground">{totalStock.toLocaleString()}</p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 md:mt-2">
             <span className="text-xs text-green-400 flex items-center">
               <ArrowUpRight className="w-3 h-3" />
               +5.2%
@@ -313,40 +313,40 @@ export default function StockPage() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-cyan-500/10 bg-gradient-to-br from-yellow-500/10 to-yellow-500/5 p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-sm text-muted-foreground">Stock Bajo</span>
-            <div className="w-10 h-10 rounded-lg bg-yellow-500/20 flex items-center justify-center">
+        <div className="rounded-xl border border-cyan-500/10 bg-gradient-to-br from-yellow-500/10 to-yellow-500/5 p-3 md:p-5">
+          <div className="flex items-center justify-between gap-2 mb-2 md:mb-3">
+            <span className="text-xs md:text-sm text-muted-foreground">Stock Bajo</span>
+            <div className="w-8 h-8 md:w-10 md:h-10 shrink-0 rounded-lg bg-yellow-500/20 flex items-center justify-center">
               <AlertTriangle className="w-5 h-5 text-yellow-400" />
             </div>
           </div>
-          <p className="text-3xl font-bold text-yellow-400">{lowStockCount}</p>
-          <div className="flex items-center gap-2 mt-2">
+          <p className="text-2xl md:text-3xl font-bold text-yellow-400">{lowStockCount}</p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 md:mt-2">
             <span className="text-xs text-muted-foreground">Bajo nivel mínimo</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-cyan-500/10 bg-gradient-to-br from-red-500/10 to-red-500/5 p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-sm text-muted-foreground">Stock Crítico</span>
-            <div className="w-10 h-10 rounded-lg bg-red-500/20 flex items-center justify-center">
+        <div className="rounded-xl border border-cyan-500/10 bg-gradient-to-br from-red-500/10 to-red-500/5 p-3 md:p-5">
+          <div className="flex items-center justify-between gap-2 mb-2 md:mb-3">
+            <span className="text-xs md:text-sm text-muted-foreground">Stock Crítico</span>
+            <div className="w-8 h-8 md:w-10 md:h-10 shrink-0 rounded-lg bg-red-500/20 flex items-center justify-center">
               <AlertTriangle className="w-5 h-5 text-red-400" />
             </div>
           </div>
-          <p className="text-3xl font-bold text-red-400">{criticalStockCount}</p>
-          <div className="flex items-center gap-2 mt-2">
+          <p className="text-2xl md:text-3xl font-bold text-red-400">{criticalStockCount}</p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 md:mt-2">
             <span className="text-xs text-red-400">Requiere acción</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-cyan-500/10 bg-gradient-to-br from-green-500/10 to-green-500/5 p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-sm text-muted-foreground">Movimientos Hoy</span>
-            <div className="w-10 h-10 rounded-lg bg-green-500/20 flex items-center justify-center">
+        <div className="rounded-xl border border-cyan-500/10 bg-gradient-to-br from-green-500/10 to-green-500/5 p-3 md:p-5">
+          <div className="flex items-center justify-between gap-2 mb-2 md:mb-3">
+            <span className="text-xs md:text-sm text-muted-foreground">Movimientos Hoy</span>
+            <div className="w-8 h-8 md:w-10 md:h-10 shrink-0 rounded-lg bg-green-500/20 flex items-center justify-center">
               <TrendingUp className="w-5 h-5 text-green-400" />
             </div>
           </div>
-          <p className="text-3xl font-bold text-foreground">
+          <p className="text-2xl md:text-3xl font-bold text-foreground">
             {
               movements.filter((m) => {
                 const movDate = new Date(m.created_at).toDateString()
@@ -355,7 +355,7 @@ export default function StockPage() {
               }).length
             }
           </p>
-          <div className="flex items-center gap-2 mt-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 md:mt-2">
             <span className="text-xs text-muted-foreground">Últimas 24 horas</span>
           </div>
         </div>
