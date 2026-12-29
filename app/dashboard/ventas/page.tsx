@@ -21,9 +21,12 @@ import { enqueueSale, flushQueuedSales } from "@/lib/offline/sales-queue"
 import { findByCode, normalizeBarcode } from "@/lib/products/barcode-match"
 
 // Fila de "products" -> producto de la grilla del POS.
+// En locales de ropa cada talle/color es su propio producto: se suma al nombre
+// ("Remera X · Negro · T. M") para distinguirlo en la grilla, el carrito y el
+// ticket. Los productos sin talle ni color (kioscos) quedan igual que siempre.
 const mapDbProduct = (p: any) => ({
   id: p.id,
-  name: p.name,
+  name: variantLabel(p) ? `${p.name} · ${variantLabel(p)}` : p.name,
   category: p.category || "Sin categoría",
   price: p.price || 0,
   stock: p.stock_quantity || 0,
@@ -32,6 +35,7 @@ const mapDbProduct = (p: any) => ({
   status: p.stock_quantity <= 0 ? "out_of_stock" : p.stock_quantity <= 10 ? "low_stock" : "active",
 })
 import { cn } from "@/lib/utils"
+import { variantLabel } from "@/lib/business-type"
 import { useTheme } from "@/lib/theme-context"
 import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
 import { AccessDenied } from "@/components/ui/access-denied"

@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/client"
 import { MapPin, Phone, Building2, AlertCircle } from "lucide-react"
 import { useFormValidation, validateCuit, FieldError } from "@/lib/hooks/use-form-validation"
 import { useToast } from "@/components/ui/toast-provider"
+import { BUSINESS_TYPES, normalizeBusinessType, type BusinessType } from "@/lib/business-type"
 
 type Kiosko = {
   id: string
@@ -21,6 +22,7 @@ type Kiosko = {
   whatsapp_phone: string | null
   background_color: string
   accent_color: string
+  business_type?: string | null
 }
 
 type KioskoModalProps = {
@@ -52,6 +54,7 @@ export function KioskoModal({ isOpen, onClose, onSuccess, kiosko }: KioskoModalP
     accent_color: "#00d9ff",
   })
 
+  const [businessType, setBusinessType] = useState<BusinessType>("kiosco")
   const supabase = createClient()
   const toast = useToast()
 
@@ -80,6 +83,7 @@ export function KioskoModal({ isOpen, onClose, onSuccess, kiosko }: KioskoModalP
   useEffect(() => {
     if (isOpen) {
       clearErrors()
+      setBusinessType(normalizeBusinessType(kiosko?.business_type))
       if (kiosko) {
         setFormData({
           name: kiosko.name,
@@ -146,20 +150,39 @@ export function KioskoModal({ isOpen, onClose, onSuccess, kiosko }: KioskoModalP
         accent_color: formData.accent_color,
       }
 
+      let savedId: string | null = kiosko?.id ?? null
       if (kiosko) {
         const { error } = await supabase.from("kioscos").update(kioskoPayload).eq("id", kiosko.id)
 
         if (error) throw error
         toast.success("Kiosco actualizado", `"${formData.name}" fue actualizado correctamente`)
       } else {
-        const { error } = await supabase.from("kioscos").insert({
-          ...kioskoPayload,
-          owner_id: user.id,
-          status: "active",
-        })
+        const { data: created, error } = await supabase
+          .from("kioscos")
+          .insert({
+            ...kioskoPayload,
+            owner_id: user.id,
+            status: "active",
+          })
+          .select("id")
+          .single()
 
         if (error) throw error
+        savedId = created?.id ?? null
         toast.success("Kiosco creado", `"${formData.name}" fue creado correctamente`)
+      }
+
+      // El rubro va aparte: si la base todavía no tiene la columna (script 244),
+      // el resto de los datos igual se guarda.
+      const previousType = normalizeBusinessType(kiosko?.business_type)
+      if (savedId && businessType !== previousType) {
+        const { error: typeError } = await supabase
+          .from("kioscos")
+          .update({ business_type: businessType })
+          .eq("id", savedId)
+        if (typeError) {
+          toast.warning("No se pudo guardar el rubro", "Falta actualizar la base de datos (script 244).")
+        }
       }
 
       onSuccess()
@@ -253,6 +276,27 @@ export function KioskoModal({ isOpen, onClose, onSuccess, kiosko }: KioskoModalP
             </div>
             <FieldError error={getFieldError("phone")} />
             <p className="text-xs text-muted-foreground">Formato: +5491112345678</p>
+          </div>
+
+          <div className="space-y-2">
+            <Label className="text-muted-foreground">Rubro del negocio</Label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {BUSINESS_TYPES.map((t) => (
+                <button
+                  key={t.value}
+                  type="button"
+                  onClick={() => setBusinessType(t.value)}
+                  className={`rounded-lg border p-3 text-left transition-colors ${
+                    businessType === t.value
+                      ? "border-cyan-400 bg-cyan-500/10"
+                      : "border-cyan-500/20 bg-background hover:border-cyan-500/40"
+                  }`}
+                >
+                  <span className="block text-sm font-medium text-foreground">{t.label}</span>
+                  <span className="block text-xs text-muted-foreground">{t.description}</span>
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="space-y-2">

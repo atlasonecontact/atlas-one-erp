@@ -39,6 +39,7 @@ import { useToast } from "@/components/ui/toast-provider"
 import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
 import { AccessDenied } from "@/components/ui/access-denied"
 import { ModuleIntro } from "@/components/ui/module-intro"
+import { fetchBusinessType, variantLabel, variantSku, type BusinessType } from "@/lib/business-type"
 
 interface Product {
   id: string
@@ -68,6 +69,12 @@ interface Product {
   expiration_date?: string | null
   lots?: ProductLot[]
   is_active?: boolean
+  size?: string
+  color?: string
+  model?: string
+  gender?: string
+  parent_code?: string
+  bulk_sizes?: { size: string; stock: number }[]
 }
 
 export default function ProductosPage() {
@@ -83,6 +90,8 @@ export default function ProductosPage() {
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [kioskoId, setKioskoId] = useState<string | null>(null)
+  const [businessType, setBusinessType] = useState<BusinessType>("kiosco")
+  const isApparel = businessType === "indumentaria"
   const [currentPage, setCurrentPage] = useState(1)
   const PRODUCTS_PER_PAGE = 20
 
@@ -163,6 +172,11 @@ export default function ProductosPage() {
       track_expiration: p.track_expiration,
       expiration_date: p.expiration_date,
       is_active: p.is_active ?? true,
+      size: p.size ?? undefined,
+      color: p.color ?? undefined,
+      model: p.model ?? undefined,
+      gender: p.gender ?? undefined,
+      parent_code: p.parent_code ?? undefined,
     }))
     setProducts(mappedProducts)
     setLoading(false)
@@ -204,6 +218,13 @@ export default function ProductosPage() {
     loadUserAndProducts()
   }, [])
 
+  // Rubro del local: decide si se muestran talle/color/modelo.
+  useEffect(() => {
+    if (!kioskoId) return
+    fetchBusinessType(supabase, kioskoId).then(setBusinessType)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kioskoId])
+
   const categories = ["all", ...new Set(products.map((p) => p.category))]
 
   const subcategories =
@@ -214,7 +235,13 @@ export default function ProductosPage() {
       : []
 
   const filteredProducts = products.filter((p) => {
-    const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase())
+    const q = searchQuery.toLowerCase()
+    const matchesSearch =
+      p.name.toLowerCase().includes(q) ||
+      (isApparel &&
+        [p.brand, p.model, p.color, p.size, p.sku, p.barcode, p.parent_code].some(
+          (v) => v && String(v).toLowerCase().includes(q),
+        ))
     const matchesCategory = selectedCategory === "all" || p.category === selectedCategory
     const matchesSubcategory = !selectedSubcategory || p.subcategory === selectedSubcategory
     return matchesSearch && matchesCategory && matchesSubcategory
@@ -389,6 +416,45 @@ export default function ProductosPage() {
       barcode: product.barcode?.trim() || null,
       track_expiration: product.track_expiration || false,
       expiration_date: product.expiration_date || null,
+      // Columnas del script 244: sólo se mandan en locales de ropa, así un kiosco
+      // nunca depende de que existan.
+      ...(isApparel
+        ? {
+            size: product.size?.trim() || null,
+            color: product.color?.trim() || null,
+            model: product.model?.trim() || null,
+            gender: product.gender || null,
+            parent_code: product.parent_code?.trim() || null,
+          }
+        : {}),
+    }
+
+    // Ropa: varios talles de una vez -> un producto por talle.
+    if (!editingProduct && isApparel && product.bulk_sizes && product.bulk_sizes.length > 0) {
+      const baseCode = (product.sku || product.parent_code || "").trim()
+      const rows = product.bulk_sizes.map((b) => ({
+        ...payload,
+        size: b.size,
+        stock_quantity: Number(b.stock) || 0,
+        sku: baseCode ? variantSku(baseCode, product.color, b.size) : null,
+        // Un mismo código de barras no puede estar en varios talles.
+        barcode: product.bulk_sizes!.length === 1 ? payload.barcode : null,
+        kiosko_id: kioskoId,
+        is_active: true,
+      }))
+      const { error } = await supabase.from("products").insert(rows)
+      if (error) {
+        toast.error("Error al guardar", error.message)
+        return
+      }
+      await fetchProducts()
+      toast.success(
+        "Talles creados",
+        `"${product.name}": ${rows.length} talle${rows.length !== 1 ? "s" : ""} (${rows.map((r) => r.size).join(", ")})`,
+      )
+      setShowModal(false)
+      setEditingProduct(null)
+      return
     }
 
     if (editingProduct) {
@@ -487,6 +553,11 @@ export default function ProductosPage() {
           supplier: data.supplier,
           track_expiration: data.track_expiration,
           expiration_date: data.expiration_date,
+          size: data.size ?? undefined,
+          color: data.color ?? undefined,
+          model: data.model ?? undefined,
+          gender: data.gender ?? undefined,
+          parent_code: data.parent_code ?? undefined,
         }
         setProducts((prev) => [...prev, mappedProduct])
         toast.success("Producto creado", `"${product.name}" fue creado correctamente`)
@@ -962,6 +1033,9 @@ export default function ProductosPage() {
                     </button>
                     <div className="flex-1 min-w-0">
                       <p className="text-foreground font-semibold break-words">{product.name}</p>
+                      {isApparel && variantLabel(product) && (
+                        <p className="text-xs text-cyan-400">{variantLabel(product)}</p>
+                      )}
                       {product.barcode && <p className="text-xs text-muted-foreground font-mono">{product.barcode}</p>}
                       <div className="flex flex-wrap items-center gap-1.5 mt-2">
                         {product.is_active === false && (
@@ -1089,6 +1163,9 @@ export default function ProductosPage() {
                           </div>
                           <div className="min-w-0">
                             <p className="font-semibold text-foreground break-words leading-snug">{product.name}</p>
+                            {isApparel && variantLabel(product) && (
+                              <p className="text-xs text-cyan-400">{variantLabel(product)}</p>
+                            )}
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               {product.is_active === false && (
                                 <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
@@ -1250,6 +1327,7 @@ export default function ProductosPage() {
         onQuickAddStock={handleQuickAddStock}
         onStartReception={handleStartReception}
         initialBarcode={initialBarcode}
+        businessType={businessType}
       />
 
       {/* CSV Import Modal */}

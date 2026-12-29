@@ -24,6 +24,8 @@ import {
   CalendarClock,
   Layers,
   CheckCircle2,
+  Shirt,
+  X,
 } from "lucide-react"
 import { CameraScanner } from "@/components/mobile/camera-scanner"
 import { useScanner } from "@/lib/hooks/use-scanner"
@@ -31,6 +33,7 @@ import { useToast } from "@/components/ui/toast-provider"
 import { createClient } from "@/lib/supabase/client"
 import { PRODUCT_CATEGORIES } from "@/lib/constants/categories"
 import { defaultExpirationDate } from "@/lib/constants/shelf-life"
+import { APPAREL_CATEGORIES, GENDERS, SIZE_PRESETS, type BusinessType } from "@/lib/business-type"
 
 export interface ProductLot {
   id?: string
@@ -65,6 +68,14 @@ export interface Product {
   track_expiration?: boolean
   expiration_date?: string | null
   lots?: ProductLot[]
+  // Tiendas de ropa (rubro "indumentaria")
+  size?: string
+  color?: string
+  model?: string
+  gender?: string
+  parent_code?: string
+  // Sólo al crear: un producto por cada talle, cada uno con su stock.
+  bulk_sizes?: { size: string; stock: number }[]
 }
 
 interface ProductModalProps {
@@ -77,6 +88,7 @@ interface ProductModalProps {
   onQuickAddStock?: (product: Product, quantity: number) => void
   onStartReception?: (product: Product) => void
   initialBarcode?: string
+  businessType?: BusinessType
 }
 
 const categoryKeywords: Array<{ category: string; keywords: string[] }> = [
@@ -145,7 +157,9 @@ export function ProductModal({
   onQuickAddStock,
   onStartReception,
   initialBarcode,
+  businessType = "kiosco",
 }: ProductModalProps) {
+  const isApparel = businessType === "indumentaria"
   const toast = useToast()
   const [formData, setFormData] = useState<Product>(EMPTY_PRODUCT)
   const [lots, setLots] = useState<ProductLot[]>([])
@@ -154,21 +168,27 @@ export function ProductModal({
   const [isLookingUp, setIsLookingUp] = useState(false)
   const [matchedProduct, setMatchedProduct] = useState<Product | null>(null)
   const [quickStockQty, setQuickStockQty] = useState("")
+  const [bulkSizes, setBulkSizes] = useState<{ size: string; stock: number }[]>([])
+  const [newSize, setNewSize] = useState("")
 
   useEffect(() => {
     if (open) {
       setMatchedProduct(null)
       setQuickStockQty("")
+      setBulkSizes([])
+      setNewSize("")
       if (product) {
         setFormData(product)
         setLots(product.lots || [])
         setShowLots(!!(product.lots && product.lots.length > 0))
       } else {
-        setFormData(initialBarcode ? { ...EMPTY_PRODUCT, barcode: initialBarcode } : EMPTY_PRODUCT)
+        const base = isApparel ? { ...EMPTY_PRODUCT, category: APPAREL_CATEGORIES[0] } : EMPTY_PRODUCT
+        setFormData(initialBarcode ? { ...base, barcode: initialBarcode } : base)
         setLots([])
         setShowLots(false)
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product, open, initialBarcode])
 
   const margin = formData.price > 0 ? ((formData.price - formData.cost) / formData.price) * 100 : 0
@@ -176,6 +196,10 @@ export function ProductModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     const trackExpiration = showLots || !!formData.expiration_date
+    if (isApparel && !product && bulkSizes.length > 0) {
+      onSave({ ...formData, track_expiration: false, bulk_sizes: bulkSizes }, [])
+      return
+    }
     onSave({ ...formData, track_expiration: trackExpiration }, showLots ? lots : [])
   }
 
@@ -193,6 +217,21 @@ export function ProductModal({
   const removeLot = (index: number) => {
     setLots((prev) => prev.filter((_, i) => i !== index))
   }
+
+  const addSizes = (sizes: string[]) => {
+    setBulkSizes((prev) => {
+      const have = new Set(prev.map((b) => b.size.toUpperCase()))
+      const extra = sizes
+        .map((sz) => sz.trim())
+        .filter((sz) => sz && !have.has(sz.toUpperCase()))
+        .map((sz) => ({ size: sz, stock: 0 }))
+      return [...prev, ...extra]
+    })
+  }
+
+  const categoryOptions: string[] = isApparel
+    ? Array.from(new Set([...APPAREL_CATEGORIES, ...(formData.category ? [formData.category] : [])]))
+    : [...categories]
 
   const lotsTotal = lots.reduce((sum, l) => sum + (Number(l.quantity) || 0), 0)
 
@@ -483,7 +522,7 @@ export function ProductModal({
                     <Input
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      placeholder="Ej: Gaseosa Cola 500ml"
+                      placeholder={isApparel ? "Ej: Remera Sonder Dry Fit" : "Ej: Gaseosa Cola 500ml"}
                       className="bg-[#0d1424] border-cyan-500/20 text-foreground"
                     />
                   </div>
@@ -494,7 +533,7 @@ export function ProductModal({
                       <Input
                         value={formData.brand || ""}
                         onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
-                        placeholder="Ej: Coca-Cola"
+                        placeholder={isApparel ? "Ej: Adidas" : "Ej: Coca-Cola"}
                         className="bg-[#0d1424] border-cyan-500/20 text-foreground"
                       />
                     </div>
@@ -520,7 +559,7 @@ export function ProductModal({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="bg-[#0d1424] border-cyan-500/20">
-                          {categories.map((cat) => (
+                          {categoryOptions.map((cat) => (
                             <SelectItem key={cat} value={cat} className="text-foreground hover:bg-accent">
                               {cat}
                             </SelectItem>
@@ -552,6 +591,170 @@ export function ProductModal({
                     />
                   </div>
                 </div>
+
+                {isApparel && (
+                  <div className="space-y-4 rounded-xl border border-border bg-white/[0.03] p-4">
+                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <Shirt className="w-3.5 h-3.5" />
+                      Talle, color y modelo
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label className="text-muted-foreground">Modelo</Label>
+                        <Input
+                          value={formData.model || ""}
+                          onChange={(e) => setFormData({ ...formData, model: e.target.value })}
+                          placeholder="Ej: Runfalcon 3.0"
+                          className="bg-[#0d1424] border-cyan-500/20 text-foreground"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-muted-foreground">Color</Label>
+                        <Input
+                          value={formData.color || ""}
+                          onChange={(e) => setFormData({ ...formData, color: e.target.value })}
+                          placeholder="Ej: Negro/Blanco"
+                          className="bg-[#0d1424] border-cyan-500/20 text-foreground"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label className="text-muted-foreground">Género</Label>
+                        <Select
+                          value={formData.gender || "none"}
+                          onValueChange={(value) => setFormData({ ...formData, gender: value === "none" ? "" : value })}
+                        >
+                          <SelectTrigger className="bg-[#0d1424] border-cyan-500/20 text-foreground">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent className="bg-[#0d1424] border-cyan-500/20">
+                            <SelectItem value="none" className="text-foreground hover:bg-accent">
+                              Sin especificar
+                            </SelectItem>
+                            {GENDERS.map((g) => (
+                              <SelectItem key={g} value={g} className="text-foreground hover:bg-accent">
+                                {g}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-muted-foreground">Código de artículo</Label>
+                        <Input
+                          value={formData.parent_code || ""}
+                          onChange={(e) => setFormData({ ...formData, parent_code: e.target.value })}
+                          placeholder="Agrupa todos sus talles y colores"
+                          className="bg-[#0d1424] border-cyan-500/20 text-foreground"
+                        />
+                      </div>
+                    </div>
+
+                    {product || bulkSizes.length === 0 ? (
+                      <div className="space-y-2">
+                        <Label className="text-muted-foreground">Talle</Label>
+                        <Input
+                          value={formData.size || ""}
+                          onChange={(e) => setFormData({ ...formData, size: e.target.value })}
+                          placeholder="Ej: M, 40, Único"
+                          className="bg-[#0d1424] border-cyan-500/20 text-foreground"
+                        />
+                      </div>
+                    ) : null}
+
+                    {!product && (
+                      <div className="space-y-3 rounded-lg border border-cyan-500/15 bg-[#0d1424]/60 p-3">
+                        <div>
+                          <Label className="text-muted-foreground">Cargar varios talles a la vez (opcional)</Label>
+                          <p className="text-xs text-muted-foreground">
+                            Se crea un producto por talle, con el mismo precio y su propio stock.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {SIZE_PRESETS.map((preset) => (
+                            <Button
+                              key={preset.label}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => addSizes(preset.sizes)}
+                              className="border-cyan-500/20 text-cyan-400 hover:bg-cyan-500/10 bg-transparent h-8"
+                            >
+                              {preset.label}
+                            </Button>
+                          ))}
+                        </div>
+                        <div className="flex gap-2">
+                          <Input
+                            value={newSize}
+                            onChange={(e) => setNewSize(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault()
+                                addSizes(newSize.split(/[,;]/))
+                                setNewSize("")
+                              }
+                            }}
+                            placeholder="Otro talle (ej: 38.5) y Enter"
+                            className="bg-[#0d1424] border-cyan-500/20 text-foreground h-9"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              addSizes(newSize.split(/[,;]/))
+                              setNewSize("")
+                            }}
+                            className="border-cyan-500/20 text-cyan-400 hover:bg-cyan-500/10 bg-transparent h-9"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </Button>
+                        </div>
+                        {bulkSizes.length > 0 && (
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            {bulkSizes.map((b, i) => (
+                              <div
+                                key={b.size}
+                                className="flex items-center gap-1.5 rounded-md border border-cyan-500/20 bg-[#0d1424] px-2 py-1"
+                              >
+                                <span className="text-sm font-medium text-foreground min-w-[2.5rem]">{b.size}</span>
+                                <Input
+                                  type="number"
+                                  value={b.stock}
+                                  onChange={(e) =>
+                                    setBulkSizes((prev) =>
+                                      prev.map((x, j) => (j === i ? { ...x, stock: Number(e.target.value) } : x)),
+                                    )
+                                  }
+                                  aria-label={`Stock talle ${b.size}`}
+                                  className="h-7 bg-transparent border-cyan-500/20 text-foreground px-2"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setBulkSizes((prev) => prev.filter((_, j) => j !== i))}
+                                  className="text-muted-foreground hover:text-red-400"
+                                  aria-label={`Quitar talle ${b.size}`}
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {bulkSizes.length > 0 && (
+                          <p className="text-xs text-muted-foreground">
+                            Se van a crear {bulkSizes.length} productos · stock total{" "}
+                            {bulkSizes.reduce((sum, b) => sum + (Number(b.stock) || 0), 0)} unidades
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="space-y-4 rounded-xl border border-border bg-white/[0.03] p-4">
                   <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -630,10 +833,13 @@ export function ProductModal({
                         type="number"
                         value={formData.stock}
                         onChange={(e) => setFormData({ ...formData, stock: Number(e.target.value) })}
-                        disabled={showLots}
+                        disabled={showLots || (isApparel && bulkSizes.length > 0)}
                         className="bg-[#0d1424] border-cyan-500/20 text-foreground disabled:opacity-50"
                       />
                       {showLots && <p className="text-xs text-muted-foreground">Se calcula de los lotes: {lotsTotal}</p>}
+                      {isApparel && bulkSizes.length > 0 && (
+                        <p className="text-xs text-muted-foreground">Se carga por talle, más arriba</p>
+                      )}
                     </div>
                     <div className="space-y-2">
                       <Label className="text-muted-foreground">Stock mínimo</Label>
@@ -655,6 +861,7 @@ export function ProductModal({
                     </div>
                   </div>
 
+                  {!isApparel && (
                   <div className="space-y-2">
                     <Label className="flex items-center gap-1.5 text-muted-foreground">
                       <CalendarClock className="w-3.5 h-3.5 text-muted-foreground" />
@@ -668,8 +875,10 @@ export function ProductModal({
                       className="bg-[#0d1424] border-cyan-500/20 text-foreground disabled:opacity-50"
                     />
                   </div>
+                  )}
                 </div>
 
+                {!isApparel && (
                 <div className="space-y-3 p-4 rounded-xl bg-white/[0.03] border border-border">
                   <div className="flex items-center justify-between">
                     <div>
@@ -748,6 +957,7 @@ export function ProductModal({
                     </div>
                   )}
                 </div>
+                )}
 
                 <div className="flex gap-3 pt-4">
                   <Button
@@ -763,7 +973,11 @@ export function ProductModal({
                     className="flex-1 gap-2 bg-cyan-500 hover:bg-cyan-400 text-black font-semibold shadow-lg shadow-cyan-500/20"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    {product ? "Guardar Cambios" : "Crear Producto"}
+                    {product
+                      ? "Guardar Cambios"
+                      : isApparel && bulkSizes.length > 1
+                        ? `Crear ${bulkSizes.length} talles`
+                        : "Crear Producto"}
                   </Button>
                 </div>
               </form>
