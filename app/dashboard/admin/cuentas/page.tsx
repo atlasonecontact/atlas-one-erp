@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ShieldAlert, Ban, RotateCcw, CheckCircle2, XCircle } from "lucide-react"
+import { ShieldAlert, Ban, RotateCcw, CheckCircle2, XCircle, Trash2, Undo2 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useToast } from "@/components/ui/toast-provider"
 import { cn } from "@/lib/utils"
@@ -25,6 +25,8 @@ interface Account {
   paid_until: string | null
   last_payment_at: string | null
   created_at: string
+  // Quitada de la lista (script 245). No borra la cuenta ni sus datos.
+  hidden?: boolean
 }
 
 const PAYMENT_BADGE: Record<SubscriptionState, { label: (a: Account) => string; className: string }> = {
@@ -64,17 +66,21 @@ export default function AdminCuentasPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null)
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState<Filter>("all")
+  const [showHidden, setShowHidden] = useState(false)
 
   const stateOf = (a: Account) => getSubscriptionState(a.paid_until)
+  const hiddenCount = accounts.filter((a) => a.hidden).length
+  // Las cuentas borradas de la lista no cuentan ni aparecen, salvo en "Ver borradas".
+  const listed = accounts.filter((a) => (showHidden ? a.hidden : !a.hidden))
   const counts = {
-    all: accounts.length,
-    active: accounts.filter((a) => stateOf(a) === "active").length,
-    pending: accounts.filter((a) => stateOf(a) === "expired" || stateOf(a) === "due_soon").length,
-    unregistered: accounts.filter((a) => stateOf(a) === "unregistered").length,
-    suspended: accounts.filter((a) => a.access_status === "suspended").length,
+    all: listed.length,
+    active: listed.filter((a) => stateOf(a) === "active").length,
+    pending: listed.filter((a) => stateOf(a) === "expired" || stateOf(a) === "due_soon").length,
+    unregistered: listed.filter((a) => stateOf(a) === "unregistered").length,
+    suspended: listed.filter((a) => a.access_status === "suspended").length,
   }
   const q = query.trim().toLowerCase()
-  const visibleAccounts = accounts.filter((a) => {
+  const visibleAccounts = listed.filter((a) => {
     const s = stateOf(a)
     const matchesFilter =
       filter === "all" ||
@@ -132,6 +138,50 @@ export default function AdminCuentasPage() {
     }
     setUpdatingId(null)
   }
+
+  const setHidden = async (account: Account, hidden: boolean) => {
+    if (
+      hidden &&
+      !window.confirm(
+        `¿Borrar "${account.kiosko_name}" de la lista?\n\nDeja de aparecer acá. La cuenta y sus datos no se eliminan, y la podés volver a mostrar desde "Ver borradas".`,
+      )
+    ) {
+      return
+    }
+    setUpdatingId(account.kiosko_id)
+    const { error } = await supabase.rpc("admin_set_account_hidden", {
+      p_kiosko_id: account.kiosko_id,
+      p_hidden: hidden,
+    })
+    if (error) {
+      toast.error("No se pudo actualizar", error.message)
+    } else {
+      setAccounts((prev) => prev.map((a) => (a.kiosko_id === account.kiosko_id ? { ...a, hidden } : a)))
+      toast.success(hidden ? "Cuenta borrada de la lista" : "Cuenta restaurada", account.kiosko_name)
+    }
+    setUpdatingId(null)
+  }
+
+  const hideButton = (a: Account, size: "sm" | "lg") => (
+    <button
+      type="button"
+      disabled={updatingId === a.kiosko_id}
+      onClick={() => setHidden(a, !a.hidden)}
+      className={cn(
+        size === "lg"
+          ? "touch-target inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold"
+          : "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold",
+        "transition-colors disabled:opacity-50",
+        a.hidden
+          ? "bg-cyan-500/15 text-cyan-400 hover:bg-cyan-500/25"
+          : "bg-muted text-muted-foreground hover:bg-red-500/15 hover:text-red-400",
+      )}
+      title={a.hidden ? "Volver a mostrarla en la lista" : "Sacarla de la lista (no borra sus datos)"}
+    >
+      {a.hidden ? <Undo2 className={size === "lg" ? "h-4 w-4" : "h-3.5 w-3.5"} /> : <Trash2 className={size === "lg" ? "h-4 w-4" : "h-3.5 w-3.5"} />}
+      {a.hidden ? "Restaurar" : "Borrar"}
+    </button>
+  )
 
   const setPayment = async (account: Account, action: "paid" | "unpaid") => {
     if (!account.owner_id) return
@@ -239,18 +289,29 @@ export default function AdminCuentasPage() {
           placeholder="Buscar por kiosko, negocio, dueño o mail..."
           className="h-10 w-full rounded-lg border border-cyan-500/20 bg-card px-3 text-sm text-foreground placeholder:text-muted-foreground sm:max-w-sm"
         />
-        {(filter !== "all" || q) && (
-          <button
-            type="button"
-            onClick={() => {
-              setFilter("all")
-              setQuery("")
-            }}
-            className="text-xs font-medium text-cyan-500 hover:underline"
-          >
-            Ver todas ({counts.all})
-          </button>
-        )}
+        <div className="flex items-center gap-4">
+          {(filter !== "all" || q) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilter("all")
+                setQuery("")
+              }}
+              className="text-xs font-medium text-cyan-500 hover:underline"
+            >
+              Ver todas ({counts.all})
+            </button>
+          )}
+          {(hiddenCount > 0 || showHidden) && (
+            <button
+              type="button"
+              onClick={() => setShowHidden((v) => !v)}
+              className="text-xs font-medium text-muted-foreground hover:text-foreground hover:underline"
+            >
+              {showHidden ? "Volver a la lista" : `Ver borradas (${hiddenCount})`}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Mobile: cards */}
@@ -258,7 +319,7 @@ export default function AdminCuentasPage() {
         {isLoading ? (
           <p className="px-4 py-8 text-center text-sm text-muted-foreground">Cargando...</p>
         ) : visibleAccounts.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">{accounts.length === 0 ? "No hay cuentas todavía." : "Ninguna cuenta coincide con el filtro."}</p>
+          <p className="px-4 py-8 text-center text-sm text-muted-foreground">{showHidden && listed.length === 0 ? "No hay cuentas borradas." : accounts.length === 0 ? "No hay cuentas todavía." : "Ninguna cuenta coincide con el filtro."}</p>
         ) : (
           visibleAccounts.map((a) => {
             const suspended = a.access_status === "suspended"
@@ -301,6 +362,7 @@ export default function AdminCuentasPage() {
                   {suspended ? <RotateCcw className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
                   {suspended ? "Reactivar" : "Suspender"}
                 </button>
+                {hideButton(a, "lg")}
               </div>
             )
           })
@@ -330,7 +392,7 @@ export default function AdminCuentasPage() {
             ) : visibleAccounts.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                  {accounts.length === 0 ? "No hay cuentas todavía." : "Ninguna cuenta coincide con el filtro."}
+                  {showHidden && listed.length === 0 ? "No hay cuentas borradas." : accounts.length === 0 ? "No hay cuentas todavía." : "Ninguna cuenta coincide con el filtro."}
                 </td>
               </tr>
             ) : (
@@ -366,6 +428,7 @@ export default function AdminCuentasPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
+                      <div className="flex justify-end gap-2">
                       <button
                         type="button"
                         disabled={updatingId === a.owner_id || !a.owner_id}
@@ -380,6 +443,8 @@ export default function AdminCuentasPage() {
                         {suspended ? <RotateCcw className="h-3.5 w-3.5" /> : <Ban className="h-3.5 w-3.5" />}
                         {suspended ? "Reactivar" : "Suspender"}
                       </button>
+                      {hideButton(a, "sm")}
+                      </div>
                     </td>
                   </tr>
                 )
