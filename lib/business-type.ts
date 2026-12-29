@@ -79,3 +79,21 @@ export function variantSku(base: string, color?: string, size?: string): string 
       .replace(/[^A-Z0-9.]+/g, "")
   return [base.trim(), clean(color), clean(size)].filter(Boolean).join("-")
 }
+
+// Ordena talles como se leen en un local: XS, S, M, L… y después los números.
+const LETTER_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL", "XXXXL"]
+export function sortSizes(sizes: string[]): string[] {
+  const rank = (sz: string): [number, number, string] => {
+    const up = sz.trim().toUpperCase()
+    const li = LETTER_ORDER.indexOf(up)
+    if (li >= 0) return [0, li, up]
+    const n = Number(up.replace(",", "."))
+    if (!Number.isNaN(n)) return [1, n, up]
+    return [2, 0, up]
+  }
+  return [...sizes].sort((a, b) => {
+    const ra = rank(a)
+    const rb = rank(b)
+    return ra[0] - rb[0] || ra[1] - rb[1] || ra[2].localeCompare(rb[2])
+  })
+}

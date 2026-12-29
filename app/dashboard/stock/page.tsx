@@ -30,6 +30,7 @@ import {
 import { createClient } from "@/lib/supabase/client"
 import { ModuleIntro } from "@/components/ui/module-intro"
 import { flushQueuedStockMovements } from "@/lib/offline/stock-queue"
+import { fetchBusinessType, sortSizes, variantLabel, type BusinessType } from "@/lib/business-type"
 
 interface Product {
   id: string
@@ -39,6 +40,10 @@ interface Product {
   min_stock_level: number
   stock_location?: string
   kiosko_name?: string
+  // Tiendas de ropa
+  size?: string | null
+  color?: string | null
+  brand?: string | null
 }
 
 interface StockMovement {
@@ -64,6 +69,10 @@ export default function StockPage() {
   const [categoryStats, setCategoryStats] = useState<CategoryStock[]>([])
   const [loading, setLoading] = useState(true)
   const [kioskoId, setKioskoId] = useState<string | null>(null)
+  const [businessType, setBusinessType] = useState<BusinessType>("kiosco")
+  const isApparel = businessType === "indumentaria"
+  const [invCategory, setInvCategory] = useState("all")
+  const [invSize, setInvSize] = useState("all")
   const [showMovementModal, setShowMovementModal] = useState(false)
 
   const supabase = createClient()
@@ -122,12 +131,16 @@ export default function StockPage() {
 
     if (targetKioskoId) {
       setKioskoId(targetKioskoId)
-      await Promise.all([loadProducts(targetKioskoId), loadMovements(targetKioskoId)])
+      const bt = await fetchBusinessType(supabase, targetKioskoId)
+      setBusinessType(bt)
+      await Promise.all([loadProducts(targetKioskoId, bt), loadMovements(targetKioskoId)])
     }
     setLoading(false)
   }
 
-  const loadProducts = async (kiosko_id: string) => {
+  const loadProducts = async (kiosko_id: string, bt: BusinessType = businessType) => {
+    // Talle/color/marca sólo se piden en locales de ropa.
+    const apparelCols = bt === "indumentaria" ? "size, color, brand," : ""
     // Load ALL products - Supabase limits to 1000 by default, use range to get more
     let allProducts: any[] = []
     let from = 0
@@ -143,6 +156,7 @@ export default function StockPage() {
           category, 
           stock_quantity, 
           min_stock_level,
+          ${apparelCols}
           kioscos(name)
         `)
         .eq("kiosko_id", kiosko_id)
@@ -163,6 +177,9 @@ export default function StockPage() {
           min_stock_level: p.min_stock_level,
           kiosko_name: p.kioscos?.name || "Stock Central",
           stock_location: p.kioscos?.name ? "Sucursal" : "Stock Central",
+          size: p.size ?? null,
+          color: p.color ?? null,
+          brand: p.brand ?? null,
         }))
         allProducts = [...allProducts, ...mappedProducts]
         from += pageSize
@@ -590,11 +607,25 @@ export default function StockPage() {
           </div>
         </div>
         {(() => {
-          const filteredInventory = products.filter(
-            (p) =>
-              p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-              (p.category || "").toLowerCase().includes(searchQuery.toLowerCase()),
-          )
+          const q = searchQuery.toLowerCase()
+          const filteredInventory = products.filter((p) => {
+            const matchesSearch =
+              p.name.toLowerCase().includes(q) ||
+              (p.category || "").toLowerCase().includes(q) ||
+              (isApparel && [p.brand, p.color, p.size].some((v) => v && v.toLowerCase().includes(q)))
+            if (!isApparel) return matchesSearch
+            const matchesCategory = invCategory === "all" || (p.category || "Sin categoría") === invCategory
+            const matchesSize = invSize === "all" || (p.size || "") === invSize
+            return matchesSearch && matchesCategory && matchesSize
+          })
+          const invCategories = Array.from(new Set(products.map((p) => p.category || "Sin categoría"))).sort()
+          const invSizes = sortSizes(Array.from(new Set(products.map((p) => p.size).filter((v): v is string => !!v))))
+          const chip = (active: boolean) =>
+            `shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+              active
+                ? "border-cyan-400 bg-cyan-500/15 text-cyan-400"
+                : "border-cyan-500/15 text-muted-foreground hover:text-foreground"
+            }`
           const EstadoBadge = ({ isCritical, isLowStock }: { isCritical: boolean; isLowStock: boolean }) =>
             isCritical ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-red-500/20 text-red-400">
@@ -615,6 +646,38 @@ export default function StockPage() {
 
           return (
             <>
+              {isApparel && (
+                <div className="space-y-2 border-b border-cyan-500/10 p-4">
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    <button type="button" className={chip(invCategory === "all")} onClick={() => setInvCategory("all")}>
+                      Todas las categorías
+                    </button>
+                    {invCategories.map((c) => (
+                      <button key={c} type="button" className={chip(invCategory === c)} onClick={() => setInvCategory(c)}>
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                  {invSizes.length > 0 && (
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      <span className="shrink-0 text-xs text-muted-foreground">Talle:</span>
+                      <button type="button" className={chip(invSize === "all")} onClick={() => setInvSize("all")}>
+                        Todos
+                      </button>
+                      {invSizes.map((sz) => (
+                        <button key={sz} type="button" className={chip(invSize === sz)} onClick={() => setInvSize(sz)}>
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    {filteredInventory.length} variantes ·{" "}
+                    {filteredInventory.reduce((sum, p) => sum + (p.stock_quantity || 0), 0)} unidades
+                  </p>
+                </div>
+              )}
+
               {/* Celulares: tarjetas */}
               <div className="md:hidden divide-y divide-cyan-500/5">
                 {loading ? (
@@ -631,7 +694,12 @@ export default function StockPage() {
                     return (
                       <div key={product.id} className="p-4 space-y-2">
                         <div className="flex items-start justify-between gap-3">
-                          <p className="text-foreground font-medium break-words">{product.name}</p>
+                          <div className="min-w-0">
+                            <p className="text-foreground font-medium break-words">{product.name}</p>
+                            {isApparel && variantLabel(product) && (
+                              <p className="text-xs text-cyan-400">{variantLabel(product)}</p>
+                            )}
+                          </div>
                           <EstadoBadge isCritical={isCritical} isLowStock={isLowStock} />
                         </div>
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -672,6 +740,12 @@ export default function StockPage() {
                   <tr className="border-b border-cyan-500/10">
                     <th className="text-left text-sm font-medium text-muted-foreground p-4">Producto</th>
                     <th className="text-left text-sm font-medium text-muted-foreground p-4">Categoría</th>
+                    {isApparel && (
+                      <>
+                        <th className="text-left text-sm font-medium text-muted-foreground p-4">Talle</th>
+                        <th className="text-left text-sm font-medium text-muted-foreground p-4">Color</th>
+                      </>
+                    )}
                     <th className="text-left text-sm font-medium text-muted-foreground p-4">Ubicación</th>
                     <th className="text-left text-sm font-medium text-muted-foreground p-4">Stock</th>
                     <th className="text-left text-sm font-medium text-muted-foreground p-4">Nivel Mín.</th>
@@ -681,14 +755,14 @@ export default function StockPage() {
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={6} className="p-8 text-center text-muted-foreground">
+                      <td colSpan={isApparel ? 8 : 6} className="p-8 text-center text-muted-foreground">
                         <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2" />
                         Cargando inventario...
                       </td>
                     </tr>
                   ) : filteredInventory.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="p-8 text-center text-muted-foreground">
+                      <td colSpan={isApparel ? 8 : 6} className="p-8 text-center text-muted-foreground">
                         No se encontraron productos
                       </td>
                     </tr>
@@ -701,6 +775,12 @@ export default function StockPage() {
                         <tr key={product.id} className="border-b border-cyan-500/5 hover:bg-accent transition-colors">
                           <td className="p-4 text-foreground font-medium">{product.name}</td>
                           <td className="p-4 text-muted-foreground">{product.category || "-"}</td>
+                          {isApparel && (
+                            <>
+                              <td className="p-4 text-foreground">{product.size || "-"}</td>
+                              <td className="p-4 text-muted-foreground">{product.color || "-"}</td>
+                            </>
+                          )}
                           <td className="p-4">
                             <div className="flex items-center gap-2">
                               {product.stock_location === "Stock Central" ? (
