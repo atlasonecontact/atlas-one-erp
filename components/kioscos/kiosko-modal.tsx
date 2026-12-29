@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { createClient } from "@/lib/supabase/client"
-import { MapPin, Phone, Building2, AlertCircle } from "lucide-react"
-import { useFormValidation, validateCuit, FieldError } from "@/lib/hooks/use-form-validation"
+import { MapPin, Phone, AlertCircle } from "lucide-react"
+import { useFormValidation, FieldError } from "@/lib/hooks/use-form-validation"
 import { useToast } from "@/components/ui/toast-provider"
 import { BUSINESS_TYPES, normalizeBusinessType, type BusinessType } from "@/lib/business-type"
 
@@ -69,10 +69,6 @@ export function KioskoModal({ isOpen, onClose, onSuccess, kiosko }: KioskoModalP
       location: { 
         required: "La ubicación es obligatoria",
         minLength: { value: 5, message: "Ingresa una dirección más completa" },
-      },
-      cuit: { 
-        required: "El CUIT/CUIL es obligatorio",
-        cuit: "CUIT/CUIL inválido. Formato: XX-XXXXXXXX-X",
       },
       phone: { 
         required: "El teléfono es obligatorio",
@@ -143,6 +139,8 @@ export function KioskoModal({ isOpen, onClose, onSuccess, kiosko }: KioskoModalP
       const kioskoPayload = {
         name: formData.name.trim(),
         location: formData.location.trim(),
+        // El CUIT ya no se pide acá (la facturación usa el de ARCA, aparte): al editar
+        // se conserva el que tenía; al crear va vacío porque la columna es NOT NULL.
         cuit: formData.cuit.trim(),
         phone: formData.phone.trim(),
         whatsapp_phone: formData.whatsapp_phone.trim() || formData.phone.trim(),
@@ -234,24 +232,6 @@ export function KioskoModal({ isOpen, onClose, onSuccess, kiosko }: KioskoModalP
               />
             </div>
             <FieldError error={getFieldError("location")} />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="cuit" className="text-muted-foreground">
-              CUIT/CUIL <span className="text-red-400">*</span>
-            </Label>
-            <div className="relative">
-              <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                id="cuit"
-                value={formData.cuit}
-                onChange={(e) => handleFieldChange("cuit", e.target.value)}
-                onBlur={() => handleFieldBlur("cuit")}
-                placeholder="XX-XXXXXXXX-X"
-                className={`pl-10 bg-background border-cyan-500/20 text-foreground ${getFieldError("cuit") ? "border-red-500/50" : ""}`}
-              />
-            </div>
-            <FieldError error={getFieldError("cuit")} />
           </div>
 
           <div className="space-y-2">
