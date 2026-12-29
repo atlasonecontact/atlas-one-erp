@@ -572,7 +572,7 @@ export function ProductModal({
                       <Input
                         value={formData.subcategory || ""}
                         onChange={(e) => setFormData({ ...formData, subcategory: e.target.value })}
-                        placeholder="Ej: Gaseosas"
+                        placeholder={isApparel ? "Ej: Running" : "Ej: Gaseosas"}
                         className="bg-[#0d1424] border-cyan-500/20 text-foreground"
                       />
                     </div>
