@@ -50,7 +50,9 @@ export function useScanner(config: ScannerConfig) {
     (event: KeyboardEvent) => {
       if (!isListening) return
 
-      const now = Date.now()
+      // Hora en que se apretó la tecla, no en la que se procesa: si el navegador se traba
+      // un instante, con Date.now() el código quedaba cortado por la mitad.
+      const now = event.timeStamp
       const key = event.key
       // Tiempo desde la tecla anterior, calculado ANTES de actualizarlo. (Antes
       // se actualizaba primero, "isScanning" daba siempre true y desde la 4ta

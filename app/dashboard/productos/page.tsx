@@ -11,6 +11,7 @@ import { ApparelImportModal } from "@/components/products/apparel-import-modal"
 import { LinkBarcodeModal } from "@/components/products/link-barcode-modal"
 import { findByCode } from "@/lib/products/barcode-match"
 import { findByArticleCode, type PosVariant } from "@/lib/products/variants"
+import { PrintLabelsModal } from "@/components/products/print-labels-modal"
 import { BulkDeleteDialog } from "@/components/products/bulk-delete-dialog"
 import { deleteOrDeactivate } from "@/lib/products/bulk-delete"
 import { lowStockLimit, scaleCashPrice } from "@/lib/products/variants"
@@ -23,6 +24,7 @@ import {
   Plus,
   Edit2,
   Trash2,
+  Printer,
   Package,
   AlertTriangle,
   Upload,
@@ -117,6 +119,7 @@ export default function ProductosPage() {
   const { permissions, isOwner, loading: permsLoading } = useEmployeePermissions()
   const [showBulkDelete, setShowBulkDelete] = useState(false)
   const [linkCode, setLinkCode] = useState<string | null>(null)
+  const [showLabels, setShowLabels] = useState(false)
   const [deleteProgress, setDeleteProgress] = useState<number | null>(null)
   const [showDetailModal, setShowDetailModal] = useState(false)
   const [scannedProduct, setScannedProduct] = useState<Product | null>(null)
@@ -332,6 +335,12 @@ export default function ProductosPage() {
     [isApparel, products],
   )
 
+  const labelProducts = useMemo(() => {
+    if (!showLabels) return []
+    const chosen = new Set(selectedProducts)
+    return products.filter((p) => chosen.has(p.id))
+  }, [showLabels, selectedProducts, products])
+
   const openCreateWithCode = (code: string) => {
     setLinkCode(null)
     setInitialBarcode(code)
@@ -374,14 +383,14 @@ export default function ProductosPage() {
   useEffect(() => {
     // Solo escucha la pistolita cuando estamos en la lista (no mientras hay
     // otro modal abierto, para no pisar el escaneo de esos formularios).
-    if (!showModal && !showCSVModal && !showPriceModal && !showDetailModal && !showBulkDelete && !linkCode) {
+    if (!showModal && !showCSVModal && !showPriceModal && !showDetailModal && !showBulkDelete && !linkCode && !showLabels) {
       startLookupListening()
     } else {
       stopLookupListening()
     }
     return () => stopLookupListening()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showModal, showCSVModal, showPriceModal, showDetailModal, showBulkDelete, linkCode])
+  }, [showModal, showCSVModal, showPriceModal, showDetailModal, showBulkDelete, linkCode, showLabels])
 
   const handleDelete = async (id: string) => {
     const { error } = await supabase.from("products").delete().eq("id", id)
@@ -1006,6 +1015,17 @@ export default function ProductosPage() {
               {allFilteredSelected ? "Quitar selección" : `Seleccionar todos (${filteredProducts.length})`}
             </Button>
           )}
+          {isApparel && selectedProducts.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowLabels(true)}
+              className="gap-2 border-primary/30 bg-transparent text-muted-foreground hover:text-foreground"
+            >
+              <Printer className="h-4 w-4" />
+              Imprimir etiquetas
+            </Button>
+          )}
           {isOwner && selectedProducts.length > 0 && (
             <Button size="sm" onClick={() => setShowBulkDelete(true)} className="gap-2 bg-red-500 text-white hover:bg-red-600">
               <Trash2 className="h-4 w-4" />
@@ -1513,6 +1533,16 @@ export default function ProductosPage() {
         onEdit={handleEdit}
         onQuickAddStock={handleQuickAddStock}
         onStartReception={handleStartReception}
+      />
+
+      <PrintLabelsModal
+        open={showLabels}
+        kioskoId={kioskoId}
+        products={labelProducts}
+        usedCodes={showLabels ? products.flatMap((p) => (p.barcode ? [p.barcode] : [])) : []}
+        canSave={permissions.can_manage_inventory}
+        onClose={() => setShowLabels(false)}
+        onCodesSaved={(codes) => setProducts((prev) => prev.map((p) => (codes.has(p.id) ? { ...p, barcode: codes.get(p.id) } : p)))}
       />
 
       <LinkBarcodeModal
