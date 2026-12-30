@@ -8,6 +8,9 @@ import { ProductDetailModal } from "@/components/products/product-detail-modal"
 import { useRouter, useSearchParams } from "next/navigation"
 import { CSVImportModal, type CSVProduct } from "@/components/products/csv-import-modal"
 import { ApparelImportModal } from "@/components/products/apparel-import-modal"
+import { LinkBarcodeModal } from "@/components/products/link-barcode-modal"
+import { findByCode } from "@/lib/products/barcode-match"
+import { findByArticleCode, type PosVariant } from "@/lib/products/variants"
 import { BulkDeleteDialog } from "@/components/products/bulk-delete-dialog"
 import { deleteOrDeactivate } from "@/lib/products/bulk-delete"
 import { lowStockLimit, scaleCashPrice } from "@/lib/products/variants"
@@ -113,6 +116,7 @@ export default function ProductosPage() {
   const [initialBarcode, setInitialBarcode] = useState<string | undefined>(undefined)
   const { permissions, isOwner, loading: permsLoading } = useEmployeePermissions()
   const [showBulkDelete, setShowBulkDelete] = useState(false)
+  const [linkCode, setLinkCode] = useState<string | null>(null)
   const [deleteProgress, setDeleteProgress] = useState<number | null>(null)
   const [showDetailModal, setShowDetailModal] = useState(false)
   const [scannedProduct, setScannedProduct] = useState<Product | null>(null)
@@ -304,12 +308,56 @@ export default function ProductosPage() {
   // cargados de este kiosko y abre la cajita de detalle. Si no existe,
   // ofrece crearlo con el codigo precargado en vez de dejar el escaneo sin
   // respuesta.
+  const linkable = useMemo<PosVariant[]>(
+    () =>
+      isApparel
+        ? products.map((p) => ({
+            id: p.id,
+            name: p.name,
+            baseName: p.name,
+            category: p.category,
+            brand: p.brand,
+            price: p.price,
+            stock: p.stock,
+            status: p.status,
+            sku: p.sku,
+            barcode: p.barcode,
+            parentCode: p.parent_code,
+            manufacturerCode: p.manufacturer_code,
+            color: p.color,
+            size: p.size,
+            imageUrl: p.image_url,
+          }))
+        : [],
+    [isApparel, products],
+  )
+
+  const openCreateWithCode = (code: string) => {
+    setLinkCode(null)
+    setInitialBarcode(code)
+    setEditingProduct(null)
+    setShowModal(true)
+  }
+
   const handleScanLookup = (code: string) => {
     setShowLookupScanner(false)
-    const found = products.find((p) => p.barcode === code || p.sku === code || p.id === code)
+    if (loading) {
+      toast.info("Cargando productos", "Escaneá de nuevo en un momento")
+      return
+    }
+    // En ropa la etiqueta puede traer el código del artículo, que comparten todos los talles.
+    const article = isApparel && !findByCode(products, code) ? findByArticleCode(linkable, code) : []
+    const found = findByCode(products, code) ?? (article.length === 1 ? products.find((p) => p.id === article[0].id) : undefined)
     if (found) {
       setScannedProduct(found)
       setShowDetailModal(true)
+    } else if (article.length > 1) {
+      setSelectedCategory("all")
+      setSelectedSubcategory(null)
+      setSearchQuery(article[0].parentCode || code)
+      toast.success(article[0].name, `${article.length} variantes: se muestran en la lista`)
+    } else if (isApparel && permissions.can_manage_inventory && products.length > 0) {
+      setLinkCode(code)
     } else {
       toast.warning("Producto no encontrado", `Código ${code}: no está cargado todavía`)
       setInitialBarcode(code)
@@ -326,14 +374,14 @@ export default function ProductosPage() {
   useEffect(() => {
     // Solo escucha la pistolita cuando estamos en la lista (no mientras hay
     // otro modal abierto, para no pisar el escaneo de esos formularios).
-    if (!showModal && !showCSVModal && !showPriceModal && !showDetailModal && !showBulkDelete) {
+    if (!showModal && !showCSVModal && !showPriceModal && !showDetailModal && !showBulkDelete && !linkCode) {
       startLookupListening()
     } else {
       stopLookupListening()
     }
     return () => stopLookupListening()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showModal, showCSVModal, showPriceModal, showDetailModal, showBulkDelete])
+  }, [showModal, showCSVModal, showPriceModal, showDetailModal, showBulkDelete, linkCode])
 
   const handleDelete = async (id: string) => {
     const { error } = await supabase.from("products").delete().eq("id", id)
@@ -1465,6 +1513,24 @@ export default function ProductosPage() {
         onEdit={handleEdit}
         onQuickAddStock={handleQuickAddStock}
         onStartReception={handleStartReception}
+      />
+
+      <LinkBarcodeModal
+        code={linkCode}
+        kioskoId={kioskoId}
+        products={linkable}
+        onClose={() => setLinkCode(null)}
+        onCreateNew={openCreateWithCode}
+        onLinked={(variant, code) => {
+          const linked = products.find((p) => p.id === variant.id)
+          setProducts((prev) => prev.map((p) => (p.id === variant.id ? { ...p, barcode: code } : p)))
+          setLinkCode(null)
+          toast.success("Código asociado", "La próxima vez que lo escanees aparece este producto")
+          if (linked) {
+            setScannedProduct({ ...linked, barcode: code })
+            setShowDetailModal(true)
+          }
+        }}
       />
 
       {/* Camara para buscar por scanner en celulares/tablets sin pistolita USB */}

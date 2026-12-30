@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { lowStockLimit } from "@/lib/products/variants"
 import { X, PackagePlus, ClipboardList, Pencil, Barcode, CalendarClock } from "lucide-react"
 
 interface DetailProduct {
@@ -18,6 +19,14 @@ interface DetailProduct {
   barcode?: string
   status: string
   expiration_date?: string | null
+  sku?: string
+  size?: string
+  color?: string
+  gender?: string
+  parent_code?: string
+  manufacturer_code?: string
+  cash_price?: number | null
+  image_url?: string
 }
 
 interface ProductDetailModalProps {
@@ -44,6 +53,15 @@ export function ProductDetailModal({
 
   if (!open || !product) return null
 
+  const details = [
+    ["Color", product.color],
+    ["Talle", product.size],
+    ["Género", product.gender],
+    ["Código de artículo", product.parent_code],
+    ["Código de fabricante", product.manufacturer_code],
+    ["Precio contado", product.cash_price ? `$${product.cash_price.toLocaleString("es-AR")}` : null],
+  ].filter(([, value]) => value)
+
   const margin = product.price > 0 ? ((product.price - product.cost) / product.price) * 100 : 0
 
   const handleQuickAdd = () => {
@@ -56,7 +74,7 @@ export function ProductDetailModal({
 
   return (
     <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-card border border-cyan-500/20 rounded-2xl w-full max-w-md overflow-hidden flex flex-col">
+      <div className="bg-card border border-cyan-500/20 rounded-2xl w-full max-w-md max-h-[90vh] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between p-6 border-b border-cyan-500/10 shrink-0">
           <h2 className="text-lg font-bold text-foreground">Producto encontrado</h2>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
@@ -65,6 +83,10 @@ export function ProductDetailModal({
         </div>
 
         <div className="p-6 space-y-4 overflow-y-auto">
+          {product.image_url && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={product.image_url} alt={product.name} className="h-40 w-full rounded-lg bg-white object-contain" />
+          )}
           <div className="p-4 rounded-lg bg-cyan-500/10 border border-cyan-500/20 space-y-1">
             <p className="text-foreground font-semibold text-lg">{product.name}</p>
             <p className="text-sm text-muted-foreground">
@@ -80,10 +102,21 @@ export function ProductDetailModal({
             )}
           </div>
 
+          {details.length > 0 && (
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 px-1 text-sm">
+              {details.map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-xs text-muted-foreground">{label}</dt>
+                  <dd className="font-semibold text-foreground">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
             <div className="p-3 rounded-lg bg-muted border border-cyan-500/10">
               <p className="text-muted-foreground">Stock</p>
-              <p className={`font-semibold ${product.stock <= 10 ? "text-yellow-400" : "text-foreground"}`}>
+              <p className={`font-semibold ${product.stock <= lowStockLimit(product) ? "text-yellow-400" : "text-foreground"}`}>
                 {product.stock} un.
               </p>
             </div>

@@ -46,6 +46,7 @@ const mapDbProduct = (p: any) => ({
 import { cn } from "@/lib/utils"
 import { variantLabel } from "@/lib/business-type"
 import { buildGroup, findByArticleCode, groupForGrid, lowStockLimit, siblingsOf, type VariantGroup } from "@/lib/products/variants"
+import { LinkBarcodeModal } from "@/components/products/link-barcode-modal"
 import { VariantPickerModal } from "@/components/pos/variant-picker-modal"
 import { EMPLOYEE_CONSUMPTION, applyEmployeeDiscount, clampDiscountPct } from "@/lib/employee-consumption"
 import { useTheme } from "@/lib/theme-context"
@@ -86,6 +87,8 @@ export default function VentasPage() {
     [listCart, useCashPrice],
   )
   const [pickingGroup, setPickingGroup] = useState<VariantGroup | null>(null)
+  // Código escaneado sin producto (sólo locales de ropa): se pregunta cuál es.
+  const [linkCode, setLinkCode] = useState<string | null>(null)
   const [selectedCategory, setSelectedCategory] = useState("all")
   const PRODUCTS_PAGE_SIZE = 60
   const [visibleCount, setVisibleCount] = useState(PRODUCTS_PAGE_SIZE)
@@ -304,6 +307,8 @@ export default function VentasPage() {
 
   const handleBarcodeScanned = useCallback(
     async (barcode: string) => {
+      // Mientras se elige a qué producto corresponde un código, no se escanea otro.
+      if (linkCode) return
       // Un escaneo siempre deja el buscador limpio y con el foco puesto.
       setSearchInput("")
       setSearchQuery("")
@@ -358,6 +363,9 @@ export default function VentasPage() {
           price: applySurcharge(fromDb.price, fromDb.id),
           ...(fromDb.cashPrice ? { cashPrice: applySurcharge(fromDb.cashPrice, fromDb.id) } : {}),
         })
+      } else if (permissions.can_manage_inventory && products.some((p) => p.parentCode)) {
+        setLinkCode(barcode)
+        return
       } else {
         toast.warning("Producto no encontrado", `Código: ${barcode}`, {
           label: "Crear producto con este código",
@@ -366,7 +374,7 @@ export default function VentasPage() {
       }
       refocus()
     },
-    [displayProducts, products, toast, router, verifyScannedPrice, lookupBarcodeInDb, applySurcharge],
+    [displayProducts, products, toast, router, verifyScannedPrice, lookupBarcodeInDb, applySurcharge, linkCode, permissions.can_manage_inventory],
   )
 
   const {
@@ -1656,6 +1664,20 @@ export default function VentasPage() {
         onScan={(code: string) => {
           setShowCameraScanner(false)
           handleBarcodeScanned(code)
+        }}
+      />
+
+      <LinkBarcodeModal
+        code={linkCode}
+        kioskoId={kioskoId}
+        products={displayProducts.filter((p) => !p.isPromotion)}
+        onClose={() => setLinkCode(null)}
+        onCreateNew={(code) => router.push(`/dashboard/productos?new_barcode=${encodeURIComponent(code)}`)}
+        onLinked={(variant, code) => {
+          setProducts((prev) => prev.map((p) => (p.id === variant.id ? { ...p, barcode: code } : p)))
+          setLinkCode(null)
+          addToCart(variant)
+          toast.success("Código asociado", `${variant.name} se agregó a la venta`)
         }}
       />
 
