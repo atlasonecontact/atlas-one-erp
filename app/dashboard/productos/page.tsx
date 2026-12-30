@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ProductModal, type ProductLot } from "@/components/products/product-modal"
@@ -8,6 +8,8 @@ import { ProductDetailModal } from "@/components/products/product-detail-modal"
 import { useRouter, useSearchParams } from "next/navigation"
 import { CSVImportModal, type CSVProduct } from "@/components/products/csv-import-modal"
 import { ApparelImportModal } from "@/components/products/apparel-import-modal"
+import { BulkDeleteDialog } from "@/components/products/bulk-delete-dialog"
+import { deleteOrDeactivate } from "@/lib/products/bulk-delete"
 import { lowStockLimit, scaleCashPrice } from "@/lib/products/variants"
 import { PriceAdjustmentModal } from "@/components/products/price-adjustment-modal"
 import { CameraScanner } from "@/components/mobile/camera-scanner"
@@ -109,7 +111,9 @@ export default function ProductosPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [initialBarcode, setInitialBarcode] = useState<string | undefined>(undefined)
-  const { permissions, loading: permsLoading } = useEmployeePermissions()
+  const { permissions, isOwner, loading: permsLoading } = useEmployeePermissions()
+  const [showBulkDelete, setShowBulkDelete] = useState(false)
+  const [deleteProgress, setDeleteProgress] = useState<number | null>(null)
   const [showDetailModal, setShowDetailModal] = useState(false)
   const [scannedProduct, setScannedProduct] = useState<Product | null>(null)
   const [showLookupScanner, setShowLookupScanner] = useState(false)
@@ -322,14 +326,14 @@ export default function ProductosPage() {
   useEffect(() => {
     // Solo escucha la pistolita cuando estamos en la lista (no mientras hay
     // otro modal abierto, para no pisar el escaneo de esos formularios).
-    if (!showModal && !showCSVModal && !showPriceModal && !showDetailModal) {
+    if (!showModal && !showCSVModal && !showPriceModal && !showDetailModal && !showBulkDelete) {
       startLookupListening()
     } else {
       stopLookupListening()
     }
     return () => stopLookupListening()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showModal, showCSVModal, showPriceModal, showDetailModal])
+  }, [showModal, showCSVModal, showPriceModal, showDetailModal, showBulkDelete])
 
   const handleDelete = async (id: string) => {
     const { error } = await supabase.from("products").delete().eq("id", id)
@@ -762,9 +766,39 @@ export default function ProductosPage() {
     setSelectedProducts((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]))
   }
 
+  const allFilteredSelected = useMemo(() => {
+    const chosen = new Set(selectedProducts)
+    return filteredProducts.length > 0 && filteredProducts.every((p) => chosen.has(p.id))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProducts, products, searchQuery, selectedCategory, selectedSubcategory])
+
+  // Sólo el dueño: un empleado puede no ver las ventas, y sin eso no hay forma de
+  // saber qué productos tienen historial.
+  const handleBulkDelete = async () => {
+    if (!kioskoId || !isOwner || deleteProgress !== null) return
+    setDeleteProgress(0)
+    try {
+      const r = await deleteOrDeactivate(supabase, kioskoId, selectedProducts, setDeleteProgress)
+      const detail = [
+        r.deactivated.length > 0 ? `${r.deactivated.length} con historial quedaron desactivados` : "",
+        r.failed.length > 0 ? `${r.failed.length} no se pudieron procesar${r.error ? `: ${r.error}` : ""}` : "",
+      ].filter(Boolean).join(". ")
+      if (r.failed.length > 0) toast.error(`${r.deleted.length} productos borrados`, detail)
+      else toast.success(`${r.deleted.length} productos borrados`, detail || undefined)
+      setSelectedProducts(r.failed)
+    } catch (e) {
+      toast.error("Se cortó el borrado", e instanceof Error ? e.message : "Revisá la lista y volvé a intentar")
+      setSelectedProducts([])
+    } finally {
+      setDeleteProgress(null)
+      setShowBulkDelete(false)
+      await fetchProducts()
+    }
+  }
+
   // Select all filtered products
   const toggleSelectAll = () => {
-    if (selectedProducts.length === filteredProducts.length) {
+    if (allFilteredSelected) {
       setSelectedProducts([])
     } else {
       setSelectedProducts(filteredProducts.map((p) => p.id))
@@ -919,6 +953,17 @@ export default function ProductosPage() {
               className="pl-10 bg-background border-primary/10 text-foreground placeholder:text-muted-foreground"
             />
           </div>
+          {filteredProducts.length > 0 && (
+            <Button variant="outline" size="sm" onClick={toggleSelectAll} className="border-primary/30 bg-transparent text-muted-foreground hover:text-foreground">
+              {allFilteredSelected ? "Quitar selección" : `Seleccionar todos (${filteredProducts.length})`}
+            </Button>
+          )}
+          {isOwner && selectedProducts.length > 0 && (
+            <Button size="sm" onClick={() => setShowBulkDelete(true)} className="gap-2 bg-red-500 text-white hover:bg-red-600">
+              <Trash2 className="h-4 w-4" />
+              Borrar {selectedProducts.length}
+            </Button>
+          )}
           {selectedProducts.length > 0 && (
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-primary/20 border border-primary/30">
               <CheckSquare className="w-4 h-4 text-primary" />
@@ -1152,7 +1197,7 @@ export default function ProductosPage() {
               <tr className="border-b border-primary/10 bg-muted/30">
                 <th className="w-12 p-3 text-left">
                   <button onClick={toggleSelectAll} className="text-muted-foreground hover:text-foreground transition-colors">
-                    {selectedProducts.length === filteredProducts.length && filteredProducts.length > 0 ? (
+                    {allFilteredSelected ? (
                       <CheckSquare className="w-4 h-4 text-primary" />
                     ) : (
                       <Square className="w-4 h-4" />
@@ -1381,6 +1426,15 @@ export default function ProductosPage() {
         onStartReception={handleStartReception}
         initialBarcode={initialBarcode}
         businessType={businessType}
+      />
+
+      <BulkDeleteDialog
+        open={showBulkDelete}
+        count={selectedProducts.length}
+        total={products.length}
+        progress={deleteProgress}
+        onClose={() => setShowBulkDelete(false)}
+        onConfirm={handleBulkDelete}
       />
 
       {/* CSV Import Modal */}
