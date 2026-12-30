@@ -33,6 +33,10 @@ interface Sale {
   created_at: string
   items_count?: number
   cancel_reason?: string | null
+  // Consumo de empleado (script 247)
+  sale_type?: string
+  discount_pct?: number | null
+  consumer_name?: string | null
 }
 
 interface SaleItem {
@@ -158,6 +162,9 @@ export default function HistorialVentasPage() {
             created_at: s.created_at,
             items_count: Number(s.items_count) || 0,
             cancel_reason: s.cancel_reason,
+            sale_type: s.sale_type || "regular",
+            discount_pct: s.discount_pct ?? null,
+            consumer_name: s.consumer_name ?? null,
           })),
         )
       }
@@ -479,6 +486,12 @@ export default function HistorialVentasPage() {
                     #{sale.sale_number.slice(-6).toUpperCase()}
                   </span>
                   <p className="text-xs text-muted-foreground mt-0.5">{formatDate(sale.created_at)}</p>
+                  {sale.sale_type === "employee_consumption" && (
+                    <span className="mt-1 inline-flex rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-400">
+                      Consumo empleado{sale.consumer_name ? ` · ${sale.consumer_name}` : ""}
+                      {sale.discount_pct ? ` · ${Number(sale.discount_pct)}%` : ""}
+                    </span>
+                  )}
                 </div>
                 <StatusBadge status={sale.status} />
               </div>
@@ -548,6 +561,12 @@ export default function HistorialVentasPage() {
                     >
                       #{sale.sale_number.slice(-6).toUpperCase()}
                     </span>
+                    {sale.sale_type === "employee_consumption" && (
+                      <span className="mt-1 block w-fit rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-400">
+                        Consumo empleado{sale.consumer_name ? ` · ${sale.consumer_name}` : ""}
+                        {sale.discount_pct ? ` · ${Number(sale.discount_pct)}%` : ""}
+                      </span>
+                    )}
                   </td>
                   <td className="p-4 text-foreground whitespace-nowrap">{formatDate(sale.created_at)}</td>
                   <td className="hidden lg:table-cell p-4 text-muted-foreground">{sale.items_count} productos</td>

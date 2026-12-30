@@ -22,6 +22,8 @@ interface ReceiptModalProps {
   kioskoId?: string
   arcaStatus?: { ready: boolean; reason?: string; environment?: string }
   isOfflineSale?: boolean
+  // Ej: "Consumo empleado: Juan (15% de descuento)"
+  note?: string
 }
 
 const invoiceTypes = [
@@ -43,6 +45,7 @@ export function ReceiptModal({
   kioskoId,
   arcaStatus,
   isOfflineSale,
+  note,
 }: ReceiptModalProps) {
   const subtotal = total / 1.21
   const tax = total - subtotal
@@ -83,7 +86,8 @@ export function ReceiptModal({
         tax,
         total,
         paymentMethod: method,
-        footer: "¡Gracias por su compra!",
+        // En el ticket impreso, el consumo de empleado va en el pie.
+        footer: note ? `${note}\n¡Gracias por su compra!` : "¡Gracias por su compra!",
       }
 
       if (selectedDevice?.connected) {
@@ -215,6 +219,7 @@ export function ReceiptModal({
                 <span>Ticket #{saleNumber || `V-${saleIdProp || localTicketId}`}</span>
                 <span>{new Date().toLocaleString("es-AR")}</span>
               </div>
+              {note && <p className="mt-2 text-center text-xs font-semibold uppercase tracking-wide">{note}</p>}
             </div>
 
             <div className="space-y-2 border-b border-dashed border-gray-300 pb-4 mb-4">

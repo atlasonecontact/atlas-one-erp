@@ -27,6 +27,7 @@ import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { useToast } from "@/components/ui/toast-provider"
 import { ModuleIntro } from "@/components/ui/module-intro"
+import { clampDiscountPct } from "@/lib/employee-consumption"
 
 interface KioskoData {
   id: string
@@ -46,6 +47,11 @@ export default function ConfiguracionPage() {
     phone: "",
     cuit: "",
   })
+
+  // % de descuento del consumo de empleado (script 247). Sólo el dueño entra a esta página
+  // y sólo el dueño puede actualizar kioscos (RLS).
+  const [employeeDiscount, setEmployeeDiscount] = useState("0")
+  const [savedEmployeeDiscount, setSavedEmployeeDiscount] = useState(0)
 
   const [paymentMethods, setPaymentMethods] = useState({
     cash: true,
@@ -158,6 +164,12 @@ export default function ConfiguracionPage() {
         cuit: data.cuit || "",
       })
     }
+
+    // Aparte y con "*": si todavía no se corrió el script 247, no rompe la carga.
+    const { data: extra } = await supabase.from("kioscos").select("*").eq("id", selectedKiosko).maybeSingle()
+    const pct = clampDiscountPct(extra?.employee_discount_pct)
+    setEmployeeDiscount(String(pct))
+    setSavedEmployeeDiscount(pct)
   }
 
   const loadKioscos = async () => {
@@ -245,6 +257,21 @@ export default function ConfiguracionPage() {
         .eq("id", selectedKiosko)
 
       if (kioskoError) throw kioskoError
+
+      // 1b. % de consumo de empleado (sólo si cambió)
+      const newPct = clampDiscountPct(employeeDiscount)
+      if (newPct !== savedEmployeeDiscount) {
+        const { error: pctError } = await supabase
+          .from("kioscos")
+          .update({ employee_discount_pct: newPct })
+          .eq("id", selectedKiosko)
+        if (pctError) {
+          toast.warning("No se pudo guardar el descuento de empleados", "Falta actualizar la base de datos (script 247).")
+        } else {
+          setSavedEmployeeDiscount(newPct)
+          setEmployeeDiscount(String(newPct))
+        }
+      }
 
       // 2. Save notification config
       const config = notificationConfig || (await ensureNotificationConfig(selectedKiosko))
@@ -647,6 +674,22 @@ export default function ConfiguracionPage() {
                   />
                 </div>
                 <p className="text-xs text-muted-foreground">📱 Datos de contacto del kiosco (aparece en tickets y reportes).</p>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-muted-foreground">Descuento consumo empleado (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={employeeDiscount}
+                  onChange={(e) => setEmployeeDiscount(e.target.value)}
+                  placeholder="Ej: 15"
+                  className="bg-[#0d1424] border-cyan-500/20 text-foreground"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Se aplica cuando en Ventas marcás &quot;Consumo empleado&quot;. Los empleados no pueden cambiarlo.
+                </p>
               </div>
             </div>
 

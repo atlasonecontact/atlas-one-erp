@@ -47,6 +47,7 @@ import { cn } from "@/lib/utils"
 import { variantLabel } from "@/lib/business-type"
 import { buildGroup, findByArticleCode, groupForGrid, lowStockLimit, siblingsOf, type VariantGroup } from "@/lib/products/variants"
 import { VariantPickerModal } from "@/components/pos/variant-picker-modal"
+import { EMPLOYEE_CONSUMPTION, applyEmployeeDiscount, clampDiscountPct } from "@/lib/employee-consumption"
 import { useTheme } from "@/lib/theme-context"
 import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
 import { AccessDenied } from "@/components/ui/access-denied"
@@ -99,6 +100,7 @@ export default function VentasPage() {
     total: number
     method: string
     offline?: boolean
+    note?: string
   } | null>(null)
   const [products, setProducts] = useState<any[]>([])
   const [promotions, setPromotions] = useState<
@@ -121,6 +123,10 @@ export default function VentasPage() {
   const [userRole, setUserRole] = useState<string>("")
   // Vendedor de la venta: el empleado logueado, o (si vende el dueño) el que elija en el carrito.
   const [staff, setStaff] = useState<{ id: string; name: string }[]>([])
+  // Consumo de empleado (script 247): el % lo configura sólo el dueño.
+  const [employeeDiscountPct, setEmployeeDiscountPct] = useState(0)
+  const [isConsumption, setIsConsumption] = useState(false)
+  const [consumerId, setConsumerId] = useState("")
   const [sellerId, setSellerId] = useState<string>("")
   const [showMobileCart, setShowMobileCart] = useState(false)
   const [openRegisterId, setOpenRegisterId] = useState<string | null>(null)
@@ -240,7 +246,7 @@ export default function VentasPage() {
     async (productId: string, shownBasePrice: number) => {
       const { data } = await supabase
         .from("products")
-        .select("*") // "*": cash_price puede no existir todavía (script 246)
+        .select("*") // "*": cash_price puede no existir todavía (script 247)
         .eq("id", productId)
         .maybeSingle()
       if (!data) return
@@ -424,6 +430,7 @@ export default function VentasPage() {
       loadPromotions(employeeData.kiosko_id)
       loadOpenRegister(employeeData.kiosko_id)
       loadSurcharge(employeeData.kiosko_id)
+      loadEmployeeDiscount(employeeData.kiosko_id)
     } else {
       const { data: kioscos } = await supabase
         .from("kioscos")
@@ -440,11 +447,18 @@ export default function VentasPage() {
         loadPromotions(kioscos[0].id)
         loadOpenRegister(kioscos[0].id)
         loadSurcharge(kioscos[0].id)
+        loadEmployeeDiscount(kioscos[0].id)
         loadStaff(kioscos[0].id)
       } else {
         setIsLoading(false)
       }
     }
+  }
+
+  const loadEmployeeDiscount = async (kiosko_id: string) => {
+    // "*" para no fallar si todavía no se corrió el script 247.
+    const { data } = await supabase.from("kioscos").select("*").eq("id", kiosko_id).maybeSingle()
+    setEmployeeDiscountPct(clampDiscountPct(data?.employee_discount_pct))
   }
 
   const loadStaff = async (kiosko_id: string) => {
@@ -526,6 +540,10 @@ export default function VentasPage() {
   }
 
   const requestCheckout = () => {
+    if (isConsumption && !consumptionEmployeeId) {
+      toast.warning("Falta el empleado", "Elegí qué empleado se lleva los productos")
+      return
+    }
     if (!openRegisterId) {
       setShowMobileCart(false)
       setShowOpenCash(true)
@@ -963,11 +981,50 @@ export default function VentasPage() {
   const clearCart = () => setCart([])
 
   // El precio de cada producto ya incluye IVA (precio de góndola / consumidor final).
+  // Una promocion no es una fila de products: al armar los items reales de
+  // la venta (y al descontar stock localmente) se descompone en sus
+  // productos componentes, para que tanto register_sale como el stock
+  // offline descuenten el producto real, no la promo.
+  const buildSaleItems = (items: CartItem[]) => {
+    const out: { productId: string; productName: string; quantity: number; unitPrice: number }[] = []
+    for (const item of items) {
+      if (item.isPromotion && item.promotionComponents) {
+        for (const comp of item.promotionComponents) {
+          out.push({
+            productId: comp.productId,
+            productName: comp.productName,
+            quantity: comp.quantity * item.quantity,
+            unitPrice: comp.unitPrice,
+          })
+        }
+      } else {
+        out.push({ productId: item.id, productName: item.name, quantity: item.quantity, unitPrice: item.price })
+      }
+    }
+    return out
+  }
+
   // El total a cobrar es el subtotal; el IVA se desglosa solo a fines informativos/fiscales.
   const subtotal = cart.reduce((acc, item) => acc + item.price * item.quantity, 0)
-  const total = subtotal
-  const tax = total - total / 1.21
   const saleSellerId = userRole === "employee" ? employeeId : sellerId || null
+  // Consumo de empleado: si el que cobra es empleado, el consumo es suyo.
+  const consumptionEmployeeId = userRole === "employee" ? employeeId : consumerId || null
+  const consumptionEmployeeName =
+    userRole === "employee" ? employeeName || "Empleado" : staff.find((m) => m.id === consumerId)?.name || ""
+  const consumptionPct = isConsumption ? employeeDiscountPct : 0
+  // Ítems reales de la venta (promos descompuestas) ya con el descuento aplicado.
+  const saleLines = (items: CartItem[]) =>
+    isConsumption ? applyEmployeeDiscount(buildSaleItems(items), consumptionPct).items : buildSaleItems(items)
+  const total = isConsumption ? applyEmployeeDiscount(buildSaleItems(cart), consumptionPct).total : subtotal
+  const consumptionDiscount = Math.max(0, Math.round((subtotal - total) * 100) / 100)
+  const tax = total - total / 1.21
+  const consumptionNote = isConsumption
+    ? `Consumo empleado: ${consumptionEmployeeName || "empleado"} (${consumptionPct}% de descuento)`
+    : undefined
+  const receiptItems = (items: CartItem[]) =>
+    isConsumption
+      ? items.map((it) => ({ ...it, price: Math.round(it.price * (1 - consumptionPct / 100) * 100) / 100 }))
+      : items
 
   const sellerControl = (
     <>
@@ -1019,32 +1076,56 @@ export default function VentasPage() {
         </label>
       )
     )}
+    {(userRole === "employee" || staff.length > 0) && (
+      <div className="space-y-2 rounded-md border p-2" style={{ borderColor: config.border }}>
+        <label className="flex cursor-pointer items-center justify-between gap-3 text-sm text-muted-foreground">
+          <span>Consumo empleado</span>
+          <input
+            type="checkbox"
+            checked={isConsumption}
+            onChange={(e) => setIsConsumption(e.target.checked)}
+            className="h-4 w-4 accent-cyan-500"
+          />
+        </label>
+        {isConsumption && userRole !== "employee" && (
+          <select
+            value={consumerId}
+            onChange={(e) => setConsumerId(e.target.value)}
+            className="h-9 w-full rounded-md border bg-transparent px-2 text-sm text-foreground"
+            style={{ borderColor: config.border }}
+          >
+            <option value="" className="bg-card">
+              ¿Qué empleado?
+            </option>
+            {staff.map((m) => (
+              <option key={m.id} value={m.id} className="bg-card">
+                {m.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {isConsumption && (
+          <div className="flex justify-between text-sm">
+            <span className="text-muted-foreground">Descuento empleado ({consumptionPct}%)</span>
+            <span className="text-green-400">-${consumptionDiscount.toLocaleString("es-AR", { minimumFractionDigits: 2 })}</span>
+          </div>
+        )}
+        {isConsumption && consumptionPct === 0 && (
+          <p className="text-xs text-amber-400">El dueño todavía no configuró el % de descuento (Configuración).</p>
+        )}
+      </div>
+    )}
     </>
   )
 
 
-  // Una promocion no es una fila de products: al armar los items reales de
-  // la venta (y al descontar stock localmente) se descompone en sus
-  // productos componentes, para que tanto register_sale como el stock
-  // offline descuenten el producto real, no la promo.
-  const buildSaleItems = (items: CartItem[]) => {
-    const out: { productId: string; productName: string; quantity: number; unitPrice: number }[] = []
-    for (const item of items) {
-      if (item.isPromotion && item.promotionComponents) {
-        for (const comp of item.promotionComponents) {
-          out.push({
-            productId: comp.productId,
-            productName: comp.productName,
-            quantity: comp.quantity * item.quantity,
-            unitPrice: comp.unitPrice,
-          })
-        }
-      } else {
-        out.push({ productId: item.id, productName: item.name, quantity: item.quantity, unitPrice: item.price })
-      }
+  // Al vaciarse el carrito (venta cobrada o "Vaciar"), el próximo cobro vuelve a ser normal.
+  useEffect(() => {
+    if (cart.length === 0) {
+      setIsConsumption(false)
+      setConsumerId("")
     }
-    return out
-  }
+  }, [cart.length])
 
   const applyCartToProducts = (currentProducts: any[], items: CartItem[]) => {
     const saleItems = buildSaleItems(items)
@@ -1093,17 +1174,18 @@ export default function VentasPage() {
           totalAmount: total,
           paymentMethod: method,
           cashRegisterId: openRegisterId,
-          items: buildSaleItems(cart).map((si) => ({
+          items: saleLines(cart).map((si) => ({
             productId: si.productId,
             quantity: si.quantity,
             unitPrice: si.unitPrice,
           })),
+          ...(isConsumption ? { saleType: EMPLOYEE_CONSUMPTION, consumerEmployeeId: consumptionEmployeeId } : {}),
         })
 
         setProducts((prev) => applyCartToProducts(prev, cart))
         toast.warning("Venta guardada offline", "Se sincronizará al reconectar")
 
-        setLastSale({ items: cart, total, method, offline: true, saleNumber })
+        setLastSale({ items: receiptItems(cart), total, method, offline: true, saleNumber, note: consumptionNote })
         setShowPayment(false)
         setShowReceipt(true)
         setCart([])
@@ -1121,7 +1203,8 @@ export default function VentasPage() {
           total_amount: total,
           payment_method: method,
           cash_register_id: openRegisterId,
-          items: buildSaleItems(cart).map((si) => ({
+          ...(isConsumption ? { sale_type: EMPLOYEE_CONSUMPTION, consumer_employee_id: consumptionEmployeeId } : {}),
+          items: saleLines(cart).map((si) => ({
             product_id: si.productId,
             product_name: si.productName,
             quantity: si.quantity,
@@ -1133,7 +1216,7 @@ export default function VentasPage() {
       if (saleError) throw saleError
       const saleData = { id: rpcData?.sale_id as string }
 
-      setLastSale({ items: cart, total, method, saleId: saleData.id, saleNumber })
+      setLastSale({ items: receiptItems(cart), total, method, saleId: saleData.id, saleNumber, note: consumptionNote })
       setShowPayment(false)
       setShowReceipt(true)
       setCart([])
@@ -1171,17 +1254,18 @@ export default function VentasPage() {
           totalAmount: total,
           paymentMethod: method,
           cashRegisterId: openRegisterId,
-          items: buildSaleItems(cart).map((si) => ({
+          items: saleLines(cart).map((si) => ({
             productId: si.productId,
             quantity: si.quantity,
             unitPrice: si.unitPrice,
           })),
+          ...(isConsumption ? { saleType: EMPLOYEE_CONSUMPTION, consumerEmployeeId: consumptionEmployeeId } : {}),
         })
 
         setProducts((prev) => applyCartToProducts(prev, cart))
         toast.warning("Venta guardada offline", "Se sincronizará al reconectar")
 
-        setLastSale({ items: cart, total, method, offline: true, saleNumber })
+        setLastSale({ items: receiptItems(cart), total, method, offline: true, saleNumber, note: consumptionNote })
         setShowPayment(false)
         setShowReceipt(true)
         setCart([])
@@ -1621,6 +1705,7 @@ export default function VentasPage() {
           items={lastSale.items}
           total={lastSale.total}
           method={lastSale.method}
+          note={lastSale.note}
           storeName={kioskoName}
           storeAddress={kioskoAddress}
         />

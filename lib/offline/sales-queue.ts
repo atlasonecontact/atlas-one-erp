@@ -14,6 +14,9 @@ export type QueuedSale = {
   paymentMethod: string
   cashRegisterId?: string | null
   items: QueuedSaleItem[]
+  // Consumo de empleado (script 247)
+  saleType?: string
+  consumerEmployeeId?: string | null
 }
 
 const QUEUE_KEY = "atlas.offline.salesQueue.v1"
@@ -73,6 +76,7 @@ function buildSalePayload(sale: QueuedSale) {
     cash_register_id: sale.cashRegisterId ?? null,
     // Timestamp original de la venta (offline), no el de sincronización
     created_at: new Date(sale.createdAt).toISOString(),
+    ...(sale.saleType ? { sale_type: sale.saleType, consumer_employee_id: sale.consumerEmployeeId ?? null } : {}),
     items: sale.items.map((item) => ({
       product_id: item.productId,
       quantity: item.quantity,
