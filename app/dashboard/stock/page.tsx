@@ -28,6 +28,7 @@ import {
   Check,
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { displayName } from "@/lib/products/variants"
 import { ModuleIntro } from "@/components/ui/module-intro"
 import { flushQueuedStockMovements } from "@/lib/offline/stock-queue"
 import { fetchBusinessType, sortSizes, variantLabel, type BusinessType } from "@/lib/business-type"
@@ -161,6 +162,7 @@ export default function StockPage() {
         `)
         .eq("kiosko_id", kiosko_id)
         .order("name")
+        .order("id")
         .range(from, from + pageSize - 1)
 
       if (error) {
@@ -203,7 +205,7 @@ export default function StockPage() {
         quantity,
         reason,
         created_at,
-        products(name)
+        products(name, size, color)
       `)
       .eq("kiosko_id", kiosko_id)
       .order("created_at", { ascending: false })
@@ -213,7 +215,7 @@ export default function StockPage() {
       const mappedMovements = data.map((m: any) => ({
         id: m.id,
         product_id: m.product_id,
-        product_name: m.products?.name || "Producto desconocido",
+        product_name: displayName(m.products) || "Producto desconocido",
         movement_type: m.movement_type,
         quantity: m.quantity,
         reason: m.reason || "",

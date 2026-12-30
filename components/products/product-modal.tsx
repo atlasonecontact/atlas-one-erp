@@ -74,6 +74,10 @@ export interface Product {
   model?: string
   gender?: string
   parent_code?: string
+  cash_price?: number | null
+  manufacturer_code?: string
+  season?: string
+  import_notes?: string
   // Sólo al crear: un producto por cada talle, cada uno con su stock.
   bulk_sizes?: { size: string; stock: number }[]
 }
@@ -652,6 +656,48 @@ export function ProductModal({
                         />
                       </div>
                     </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-2">
+                        <Label className="text-muted-foreground">Precio contado</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          value={formData.cash_price ?? ""}
+                          onChange={(e) => setFormData({ ...formData, cash_price: e.target.value ? Number(e.target.value) : null })}
+                          placeholder="Opcional"
+                          className="bg-[#0d1424] border-cyan-500/20 text-foreground"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-muted-foreground">Código de fabricante</Label>
+                        <Input
+                          value={formData.manufacturer_code || ""}
+                          onChange={(e) => setFormData({ ...formData, manufacturer_code: e.target.value })}
+                          className="bg-[#0d1424] border-cyan-500/20 text-foreground"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-muted-foreground">Temporada</Label>
+                        <Input
+                          value={formData.season || ""}
+                          onChange={(e) => setFormData({ ...formData, season: e.target.value })}
+                          placeholder="Ej: Verano"
+                          className="bg-[#0d1424] border-cyan-500/20 text-foreground"
+                        />
+                      </div>
+                    </div>
+                    {product && (
+                      <div className="space-y-2">
+                        <Label className="text-muted-foreground">Observaciones</Label>
+                        <Input
+                          value={formData.import_notes || ""}
+                          onChange={(e) => setFormData({ ...formData, import_notes: e.target.value })}
+                          placeholder="Borralo cuando ya esté revisado"
+                          className="bg-[#0d1424] border-cyan-500/20 text-foreground"
+                        />
+                      </div>
+                    )}
 
                     {product || bulkSizes.length === 0 ? (
                       <div className="space-y-2">

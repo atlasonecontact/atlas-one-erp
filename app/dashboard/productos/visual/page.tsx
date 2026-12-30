@@ -14,6 +14,8 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { createClient } from "@/lib/supabase/client"
+import { fetchAllRows } from "@/lib/supabase/fetch-all"
+import { lowStockLimit, withDisplayName } from "@/lib/products/variants"
 import { useToast } from "@/components/ui/toast-provider"
 import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
 import { AccessDenied } from "@/components/ui/access-denied"
@@ -38,6 +40,8 @@ interface VisualProduct {
   stock_quantity: number
   is_active: boolean
   image_url: string | null
+  size?: string | null
+  color?: string | null
 }
 
 interface PendingImage {
@@ -90,13 +94,17 @@ export default function CatalogoVisualPage() {
   const loadAll = async (kiosko_id: string) => {
     setLoading(true)
     const [productsRes, pendingRes] = await Promise.all([
-      supabase
-        .from("products")
-        .select(
-          "id, name, sku, brand, variant, presentation, net_content, unit, category, subcategory, barcode, price, stock_quantity, is_active, image_url",
-        )
-        .eq("kiosko_id", kiosko_id)
-        .order("name"),
+      fetchAllRows((from, to) =>
+        supabase
+          .from("products")
+          .select(
+            "id, name, sku, brand, variant, presentation, net_content, unit, category, subcategory, barcode, price, stock_quantity, is_active, image_url, size, color",
+          )
+          .eq("kiosko_id", kiosko_id)
+          .order("name")
+          .order("id")
+          .range(from, to),
+      ),
       supabase
         .from("product_images")
         .select("id, product_id, image_url, source, confidence_score, match_method, products(name, brand)")
@@ -108,7 +116,7 @@ export default function CatalogoVisualPage() {
     if (productsRes.error) {
       toast.error("No se pudieron cargar los productos", productsRes.error.message)
     } else if (productsRes.data) {
-      setProducts(productsRes.data as VisualProduct[])
+      setProducts((productsRes.data as VisualProduct[]).map(withDisplayName))
     }
     if (pendingRes.error) {
       toast.error("No se pudo cargar la cola de revisión", pendingRes.error.message)
@@ -145,7 +153,7 @@ export default function CatalogoVisualPage() {
       if (variantFilter !== ALL && p.variant !== variantFilter) return false
       if (formato !== ALL && formatoDe(p) !== formato) return false
       if (stockFilter === "with_stock" && p.stock_quantity <= 0) return false
-      if (stockFilter === "low_stock" && !(p.stock_quantity > 0 && p.stock_quantity <= 10)) return false
+      if (stockFilter === "low_stock" && !(p.stock_quantity > 0 && p.stock_quantity <= lowStockLimit(p))) return false
       if (stockFilter === "no_stock" && p.stock_quantity > 0) return false
 
       if (q) {

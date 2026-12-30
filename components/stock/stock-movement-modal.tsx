@@ -9,6 +9,8 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Search, Package, Plus, Minus, ArrowUpRight, ArrowDownRight } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { fetchAllRows } from "@/lib/supabase/fetch-all"
+import { withDisplayName } from "@/lib/products/variants"
 import { useToast } from "@/components/ui/toast-provider"
 import { enqueueStockMovement } from "@/lib/offline/stock-queue"
 
@@ -62,17 +64,22 @@ export function StockMovementModal({ open, onClose, kioskoId, onSuccess }: Stock
   const loadProducts = async () => {
     setLoading(true)
     try {
-      const { data, error } = await supabase
-        .from("products")
-        .select("id, name, category, stock_quantity")
-        .eq("kiosko_id", kioskoId)
-        .eq("is_active", true)
-        .order("name")
+      const { data, error } = await fetchAllRows((from, to) =>
+        supabase
+          .from("products")
+          .select("id, name, category, stock_quantity, size, color")
+          .eq("kiosko_id", kioskoId)
+          .eq("is_active", true)
+          .order("name")
+          .order("id")
+          .range(from, to),
+      )
 
       if (error) throw error
       if (data) {
-        setProducts(data)
-        setFilteredProducts(data.slice(0, 10))
+        const named = data.map(withDisplayName)
+        setProducts(named)
+        setFilteredProducts(named.slice(0, 10))
       }
     } catch {
       // Sin conexión: leemos (sin pisarla) la caché de productos que ya guarda

@@ -4,6 +4,8 @@ import type React from "react"
 
 import { useState, useEffect, useRef } from "react"
 import { createBrowserClient } from "@supabase/ssr"
+import { fetchAllRows } from "@/lib/supabase/fetch-all"
+import { withDisplayName } from "@/lib/products/variants"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -241,14 +243,18 @@ export default function RecepcionMercaderiaPage() {
   }
 
   async function loadProducts() {
-    const { data, error } = await supabase
-      .from("products")
-      .select("id, name, sku, category, cost, barcode, stock_quantity")
-      .eq("kiosko_id", kioskoId)
-      .eq("is_active", true)
-      .order("name")
+    const { data } = await fetchAllRows((from, to) =>
+      supabase
+        .from("products")
+        .select("id, name, sku, category, cost, barcode, stock_quantity, size, color")
+        .eq("kiosko_id", kioskoId)
+        .eq("is_active", true)
+        .order("name")
+        .order("id")
+        .range(from, to),
+    )
 
-    if (data) setProducts(data)
+    if (data) setProducts(data.map(withDisplayName))
   }
 
   async function loadReceipts() {

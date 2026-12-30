@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Search, Download, AlertTriangle, TrendingUp, Plus, RefreshCw, Calendar, Warehouse, Check } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { fetchAllRows } from "@/lib/supabase/fetch-all"
+import { withDisplayName } from "@/lib/products/variants"
 import { StockMovementModal } from "@/components/stock/stock-movement-modal"
 import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
 import { AccessDenied } from "@/components/ui/access-denied"
@@ -65,16 +67,14 @@ export default function StockCentralPage() {
       }
 
       if (kioskoIds.length > 0) {
-        const { data: productsData } = await supabase
-          .from("products")
-          .select("*")
-          .in("kiosko_id", kioskoIds)
-          .order("name")
+        const { data: productsData } = await fetchAllRows((from, to) =>
+          supabase.from("products").select("*").in("kiosko_id", kioskoIds).order("name").order("id").range(from, to),
+        )
 
         if (productsData) {
           setProducts(
             productsData.map((p) => ({
-              ...p,
+              ...withDisplayName(p),
               kiosko_name: "Stock Central",
             })),
           )

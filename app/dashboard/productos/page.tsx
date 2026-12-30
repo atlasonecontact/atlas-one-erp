@@ -7,6 +7,8 @@ import { ProductModal, type ProductLot } from "@/components/products/product-mod
 import { ProductDetailModal } from "@/components/products/product-detail-modal"
 import { useRouter, useSearchParams } from "next/navigation"
 import { CSVImportModal, type CSVProduct } from "@/components/products/csv-import-modal"
+import { ApparelImportModal } from "@/components/products/apparel-import-modal"
+import { lowStockLimit, scaleCashPrice } from "@/lib/products/variants"
 import { PriceAdjustmentModal } from "@/components/products/price-adjustment-modal"
 import { CameraScanner } from "@/components/mobile/camera-scanner"
 import { findDuplicateByBarcode } from "@/lib/products/duplicates"
@@ -74,6 +76,11 @@ interface Product {
   model?: string
   gender?: string
   parent_code?: string
+  cash_price?: number | null
+  manufacturer_code?: string
+  season?: string
+  import_notes?: string
+  image_url?: string
   bulk_sizes?: { size: string; stock: number }[]
 }
 
@@ -92,6 +99,8 @@ export default function ProductosPage() {
   const [kioskoId, setKioskoId] = useState<string | null>(null)
   const [businessType, setBusinessType] = useState<BusinessType>("kiosco")
   const isApparel = businessType === "indumentaria"
+  // Columnas del script 246 (precio contado y demás): sólo se mandan si existen.
+  const [hasExtras, setHasExtras] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
   const PRODUCTS_PER_PAGE = 20
 
@@ -126,6 +135,7 @@ export default function ProductosPage() {
         .select("*")
         .eq("kiosko_id", targetKioskoId)
         .order("name")
+        .order("id")
         .range(from, from + pageSize - 1)
 
       if (error) {
@@ -143,6 +153,7 @@ export default function ProductosPage() {
     }
 
     const data = allProducts
+    if (data.length > 0) setHasExtras("cash_price" in data[0])
 
     // Map database fields to component fields
     const mappedProducts = data.map((p: any) => ({
@@ -166,7 +177,7 @@ export default function ProductosPage() {
       min_stock: p.min_stock_level,
       max_stock: p.max_stock_level,
       barcode: p.barcode,
-      status: p.stock_quantity <= 0 ? "inactive" : p.stock_quantity <= 10 ? "low_stock" : "active",
+      status: p.stock_quantity <= 0 ? "inactive" : p.stock_quantity <= lowStockLimit(p) ? "low_stock" : "active",
       kiosko_id: p.kiosko_id,
       supplier: p.supplier,
       track_expiration: p.track_expiration,
@@ -177,6 +188,11 @@ export default function ProductosPage() {
       model: p.model ?? undefined,
       gender: p.gender ?? undefined,
       parent_code: p.parent_code ?? undefined,
+      cash_price: p.cash_price ?? undefined,
+      manufacturer_code: p.manufacturer_code ?? undefined,
+      season: p.season ?? undefined,
+      import_notes: p.import_notes ?? undefined,
+      image_url: p.image_url ?? undefined,
     }))
     setProducts(mappedProducts)
     setLoading(false)
@@ -239,7 +255,7 @@ export default function ProductosPage() {
     const matchesSearch =
       p.name.toLowerCase().includes(q) ||
       (isApparel &&
-        [p.brand, p.model, p.color, p.size, p.sku, p.barcode, p.parent_code].some(
+        [p.brand, p.model, p.color, p.size, p.sku, p.barcode, p.parent_code, p.manufacturer_code].some(
           (v) => v && String(v).toLowerCase().includes(q),
         ))
     const matchesCategory = selectedCategory === "all" || p.category === selectedCategory
@@ -427,6 +443,14 @@ export default function ProductosPage() {
             parent_code: product.parent_code?.trim() || null,
           }
         : {}),
+      ...(isApparel && hasExtras
+        ? {
+            cash_price: product.cash_price || null,
+            manufacturer_code: product.manufacturer_code?.trim() || null,
+            season: product.season?.trim() || null,
+            import_notes: product.import_notes?.trim() || null,
+          }
+        : {}),
     }
 
     // Ropa: varios talles de una vez -> un producto por talle.
@@ -548,7 +572,7 @@ export default function ProductosPage() {
           stock: data.stock_quantity || 0,
           min_stock: data.min_stock_level,
           max_stock: data.max_stock_level,
-          status: data.stock_quantity <= 10 ? "low_stock" : "active",
+          status: data.stock_quantity <= lowStockLimit(data) ? "low_stock" : "active",
           kiosko_id: data.kiosko_id,
           supplier: data.supplier,
           track_expiration: data.track_expiration,
@@ -558,6 +582,11 @@ export default function ProductosPage() {
           model: data.model ?? undefined,
           gender: data.gender ?? undefined,
           parent_code: data.parent_code ?? undefined,
+          cash_price: data.cash_price ?? undefined,
+          manufacturer_code: data.manufacturer_code ?? undefined,
+          season: data.season ?? undefined,
+          import_notes: data.import_notes ?? undefined,
+          image_url: data.image_url ?? undefined,
         }
         setProducts((prev) => [...prev, mappedProduct])
         toast.success("Producto creado", `"${product.name}" fue creado correctamente`)
@@ -685,10 +714,17 @@ export default function ProductosPage() {
         const batchIds = productIds.slice(i, i + BATCH_SIZE)
         const results = await Promise.all(
           batchIds.map(async (id) => {
+            // El precio contado acompaña al de lista: si no, quedaba con el valor viejo.
+            const current = products.find((p) => p.id === id)
+            const cash = scaleCashPrice(current?.cash_price, current?.price ?? 0, newPrices[id])
             const attempt = () =>
               supabase
                 .from("products")
-                .update({ price: newPrices[id], updated_at: new Date().toISOString() })
+                .update({
+                  price: newPrices[id],
+                  ...(cash !== null ? { cash_price: cash } : {}),
+                  updated_at: new Date().toISOString(),
+                })
                 .eq("id", id)
                 .select("id")
             let res = await attempt()
@@ -771,7 +807,7 @@ export default function ProductosPage() {
   }
 
   const formatMoney = (n: number) => `$${Number(n || 0).toLocaleString("es-AR", { maximumFractionDigits: 0 })}`
-  const lowStockCount = products.filter((p) => p.stock <= 10).length
+  const lowStockCount = products.filter((p) => p.stock <= lowStockLimit(p)).length
   const inventoryValue = products.reduce((sum, p) => sum + (Number(p.cost) || 0) * (Number(p.stock) || 0), 0)
   const noCostCount = products.filter((p) => !(Number(p.cost) > 0)).length
 
@@ -824,7 +860,7 @@ export default function ProductosPage() {
                 className="border-primary/30 text-muted-foreground hover:text-foreground"
               >
                 <Upload className="w-4 h-4 mr-2" />
-                Importar CSV
+                {isApparel ? "Importar Excel" : "Importar CSV"}
               </Button>
               <Button
                 variant="outline"
@@ -1031,6 +1067,10 @@ export default function ProductosPage() {
                         <Square className="w-5 h-5" />
                       )}
                     </button>
+                    {product.image_url && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={product.image_url} alt="" loading="lazy" className="h-14 w-14 shrink-0 rounded-lg bg-white object-contain" />
+                    )}
                     <div className="flex-1 min-w-0">
                       <p className="text-foreground font-semibold break-words">{product.name}</p>
                       {isApparel && variantLabel(product) && (
@@ -1070,7 +1110,7 @@ export default function ProductosPage() {
                     </div>
                     <div>
                       <p className="text-xs text-muted-foreground">Stock</p>
-                      <p className={product.stock <= 0 ? "text-red-400" : product.stock <= 10 ? "text-yellow-400" : "text-foreground"}>
+                      <p className={product.stock <= 0 ? "text-red-400" : product.stock <= lowStockLimit(product) ? "text-yellow-400" : "text-foreground"}>
                         {product.stock} un.
                       </p>
                     </div>
@@ -1138,7 +1178,7 @@ export default function ProductosPage() {
                 paginatedProducts.map((product) => {
                   const margin = product.price > 0 && product.cost > 0 ? ((product.price - product.cost) / product.price) * 100 : null
                   const out = product.stock <= 0
-                  const low = !out && product.stock <= 10
+                  const low = !out && product.stock <= lowStockLimit(product)
                   return (
                     <tr key={product.id} className="border-b border-primary/5 align-middle transition-colors hover:bg-muted/40">
                       <td className="p-3">
@@ -1155,16 +1195,24 @@ export default function ProductosPage() {
                       </td>
                       <td className="p-3">
                         <div className="flex items-start gap-3 min-w-0">
-                          <div className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-gradient-to-br ${getCategoryColor(product.category)}`}>
-                            {(() => {
-                              const Icon = getCategoryIcon(product.category)
-                              return <Icon className="h-5 w-5" />
-                            })()}
-                          </div>
+                          {product.image_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={product.image_url} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-lg bg-white object-contain" />
+                          ) : (
+                            <div className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-gradient-to-br ${getCategoryColor(product.category)}`}>
+                              {(() => {
+                                const Icon = getCategoryIcon(product.category)
+                                return <Icon className="h-5 w-5" />
+                              })()}
+                            </div>
+                          )}
                           <div className="min-w-0">
                             <p className="font-semibold text-foreground break-words leading-snug">{product.name}</p>
                             {isApparel && variantLabel(product) && (
                               <p className="text-xs text-cyan-400">{variantLabel(product)}</p>
+                            )}
+                            {isApparel && product.import_notes && (
+                              <p className="text-xs text-amber-400">{product.import_notes}</p>
                             )}
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               {product.is_active === false && (
@@ -1193,7 +1241,12 @@ export default function ProductosPage() {
                           <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-400">Sin costo</span>
                         )}
                       </td>
-                      <td className="p-3 text-right font-semibold text-primary">{formatMoney(product.price)}</td>
+                      <td className="p-3 text-right font-semibold text-primary">
+                        {formatMoney(product.price)}
+                        {isApparel && !!product.cash_price && (
+                          <span className="block text-xs font-normal text-muted-foreground">Contado {formatMoney(product.cash_price)}</span>
+                        )}
+                      </td>
                       <td className="hidden xl:table-cell p-3 text-right">
                         {margin === null ? (
                           <span className="text-muted-foreground">-</span>
@@ -1331,7 +1384,11 @@ export default function ProductosPage() {
       />
 
       {/* CSV Import Modal */}
-      <CSVImportModal open={showCSVModal} onClose={() => setShowCSVModal(false)} onImport={handleCSVImport} />
+      {isApparel ? (
+        <ApparelImportModal open={showCSVModal} onClose={() => setShowCSVModal(false)} kioskoId={kioskoId} onDone={() => fetchProducts()} />
+      ) : (
+        <CSVImportModal open={showCSVModal} onClose={() => setShowCSVModal(false)} onImport={handleCSVImport} />
+      )}
 
       {/* Price Adjustment Modal */}
       <PriceAdjustmentModal

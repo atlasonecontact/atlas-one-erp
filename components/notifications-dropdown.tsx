@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { createClient } from "@/lib/supabase/client"
 import { useTheme } from "@/lib/theme-context"
 import { filterLowStock } from "@/lib/stock/low-stock"
+import { displayName } from "@/lib/products/variants"
 
 interface Notification {
   id: string
@@ -173,7 +174,7 @@ export function NotificationsDropdown() {
       // stock que no se vende hace rato no deja de tener prioridad de alerta.
       const { data: lowStockProducts } = await supabase
         .from("products")
-        .select("id, kiosko_id, name, stock_quantity, min_stock_level, updated_at")
+        .select("id, kiosko_id, name, stock_quantity, min_stock_level, updated_at, size, color")
         .in("kiosko_id", kioskoIds)
         .lte("stock_quantity", 100)
         .order("stock_quantity", { ascending: true })
@@ -184,7 +185,7 @@ export function NotificationsDropdown() {
           id: `stock-${product.id}`,
           type: "stock",
           title: "Stock bajo",
-          message: `${product.name}: ${product.stock_quantity} unidades`,
+          message: `${displayName(product)}: ${product.stock_quantity} unidades`,
           time: new Date(product.updated_at),
           read: false,
           kioskoName: kioskoMap.get(product.kiosko_id),

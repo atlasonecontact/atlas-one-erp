@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { extractInvoiceFromImage } from "@/lib/invoices/extract-invoice"
+import { displayName } from "@/lib/products/variants"
 
 // Telegram Bot Webhook Handler - Following official Telegram Bot API best practices
 // https://core.telegram.org/bots/tutorial
@@ -417,7 +418,7 @@ async function handleStock(
 
   const { data: products } = await supabase
     .from("products")
-    .select("kiosko_id, name, stock_quantity, min_stock_level")
+    .select("kiosko_id, name, stock_quantity, min_stock_level, size, color")
     .in("kiosko_id", kioskoIds)
     .order("stock_quantity", { ascending: true })
     .limit(20)
@@ -433,7 +434,7 @@ async function handleStock(
   const stockByKiosco = new Map<string, { name: string; stock: number }[]>()
   lowStock.forEach((p: any) => {
     const existing = stockByKiosco.get(p.kiosko_id) || []
-    existing.push({ name: p.name, stock: p.stock_quantity })
+    existing.push({ name: displayName(p), stock: p.stock_quantity })
     stockByKiosco.set(p.kiosko_id, existing)
   })
 

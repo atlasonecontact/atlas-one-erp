@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import * as XLSX from "xlsx"
+import { fetchAllRows } from "@/lib/supabase/fetch-all"
 import { createServerClient } from "@/lib/supabase/server"
 
 export async function GET(request: NextRequest) {
@@ -18,34 +19,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 })
     }
 
-    // Build query
-    let query = supabase
-      .from("products")
-      .select(`
-        id,
-        name,
-        barcode,
-        category,
-        stock_quantity,
-        min_stock_level,
-        cost_price,
-        sale_price,
-        is_active,
-        kiosko_id,
-        kioscos(name),
-        updated_at
-      `)
-      .order("name")
-
-    if (kioskoId) {
-      query = query.eq("kiosko_id", kioskoId)
-    }
-
-    if (category) {
-      query = query.eq("category", category)
-    }
-
-    const { data: products, error } = await query
+    // Las columnas reales son cost y price: con cost_price/sale_price (que no
+    // existen en products) esta exportación fallaba siempre.
+    const { data: products, error } = await fetchAllRows((from, to) => {
+      let query = supabase
+        .from("products")
+        .select("id, name, sku, barcode, brand, category, size, color, stock_quantity, min_stock_level, cost_price:cost, sale_price:price, is_active, kiosko_id, kioscos(name), updated_at")
+        .order("name")
+        .order("id")
+      if (kioskoId) query = query.eq("kiosko_id", kioskoId)
+      if (category) query = query.eq("category", category)
+      return query.range(from, to)
+    })
 
     if (error) {
       console.error("[Export Stock] Error:", error)
@@ -59,6 +44,8 @@ export async function GET(request: NextRequest) {
         p.stock_quantity <= (p.min_stock_level || 10)
       )
     }
+
+    const hasVariants = filteredProducts.some((p: any) => p.size || p.color)
 
     // Format data for Excel
     const rows = filteredProducts.map((p: any) => {
@@ -74,7 +61,9 @@ export async function GET(request: NextRequest) {
 
       return {
         "Producto": p.name,
-        "Código": p.barcode || "-",
+        // Sólo si hay productos con talle o color: en kioscos el archivo queda igual.
+        ...(hasVariants ? { "Color": p.color || "-", "Talle": p.size || "-", "Marca": p.brand || "-" } : {}),
+        "Código": p.barcode || p.sku || "-",
         "Categoría": p.category || "-",
         "Kiosco": p.kioscos?.name || "-",
         "Stock Actual": p.stock_quantity ?? 0,
@@ -108,6 +97,7 @@ export async function GET(request: NextRequest) {
     // Set column widths
     wsStock["!cols"] = [
       { wch: 35 }, // Producto
+      ...(hasVariants ? [{ wch: 18 }, { wch: 10 }, { wch: 16 }] : []), // Color, Talle, Marca
       { wch: 15 }, // Código
       { wch: 15 }, // Categoría
       { wch: 20 }, // Kiosco

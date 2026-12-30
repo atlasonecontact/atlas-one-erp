@@ -32,10 +32,21 @@ const mapDbProduct = (p: any) => ({
   stock: p.stock_quantity || 0,
   barcode: p.barcode,
   sku: p.sku,
-  status: p.stock_quantity <= 0 ? "out_of_stock" : p.stock_quantity <= 10 ? "low_stock" : "active",
+  status: p.stock_quantity <= 0 ? "out_of_stock" : p.stock_quantity <= lowStockLimit(p) ? "low_stock" : "active",
+  // Sólo si el producto los tiene: esta lista se guarda en el navegador para vender
+  // sin conexión, y en kioscos con miles de productos no hay que agrandarla.
+  ...(p.image_url ? { imageUrl: p.image_url } : {}),
+  ...(p.parent_code ? { parentCode: p.parent_code, baseName: p.name } : {}),
+  ...(p.color ? { color: p.color } : {}),
+  ...(p.size ? { size: p.size } : {}),
+  ...(p.brand && p.parent_code ? { brand: p.brand } : {}),
+  ...(p.manufacturer_code ? { manufacturerCode: p.manufacturer_code } : {}),
+  ...(Number(p.cash_price) > 0 ? { cashPrice: Number(p.cash_price) } : {}),
 })
 import { cn } from "@/lib/utils"
 import { variantLabel } from "@/lib/business-type"
+import { buildGroup, findByArticleCode, groupForGrid, lowStockLimit, siblingsOf, type VariantGroup } from "@/lib/products/variants"
+import { VariantPickerModal } from "@/components/pos/variant-picker-modal"
 import { useTheme } from "@/lib/theme-context"
 import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
 import { AccessDenied } from "@/components/ui/access-denied"
@@ -50,6 +61,8 @@ export interface CartItem {
   id: string
   name: string
   price: number
+  /** Precio contado, si el producto tiene uno. */
+  cashPrice?: number
   quantity: number
   stock: number
   isPromotion?: boolean
@@ -64,7 +77,14 @@ export default function VentasPage() {
   const { permissions, loading: permsLoading } = useEmployeePermissions()
   const [searchInput, setSearchInput] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
-  const [cart, setCart] = useState<CartItem[]>([])
+  // Carrito a precio de lista. Lo que se muestra y se cobra es `cart`, más abajo.
+  const [listCart, setCart] = useState<CartItem[]>([])
+  const [useCashPrice, setUseCashPrice] = useState(false)
+  const cart = useMemo(
+    () => (useCashPrice ? listCart.map((i) => (i.cashPrice ? { ...i, price: i.cashPrice } : i)) : listCart),
+    [listCart, useCashPrice],
+  )
+  const [pickingGroup, setPickingGroup] = useState<VariantGroup | null>(null)
   const [selectedCategory, setSelectedCategory] = useState("all")
   const PRODUCTS_PAGE_SIZE = 60
   const [visibleCount, setVisibleCount] = useState(PRODUCTS_PAGE_SIZE)
@@ -145,7 +165,7 @@ export default function VentasPage() {
     // Los productos excluidos del recargo mantienen su precio normal.
     return products.map((p) => {
       const price = applySurcharge(p.price, p.id)
-      return price === p.price ? p : { ...p, price }
+      return price === p.price ? p : { ...p, price, ...(p.cashPrice ? { cashPrice: applySurcharge(p.cashPrice, p.id) } : {}) }
     })
   }, [products, surchargeActive, surchargeConfig, applySurcharge])
 
@@ -169,6 +189,8 @@ export default function VentasPage() {
 
   useEffect(() => {
     cartRef.current = cart
+    // Cada venta arranca a precio de lista: el contado se elige en cada una.
+    if (cart.length === 0) setUseCashPrice(false)
   }, [cart])
 
   // "Anular y rehacer" desde el historial: la venta anulada deja sus productos
@@ -198,7 +220,7 @@ export default function VentasPage() {
         // No se recorta por stock disponible: "sin stock" ya no bloquea la venta,
         // así que rehacerla repone la cantidad completa que se vendió.
         if (existing) existing.quantity += it.quantity
-        else nextCart.push({ id: p.id, name: p.name, price: p.price, quantity: it.quantity, stock: p.stock })
+        else nextCart.push({ id: p.id, name: p.name, price: p.price, cashPrice: p.cashPrice, quantity: it.quantity, stock: p.stock })
       }
       if (nextCart.length > 0) setCart(nextCart)
       toast.info(
@@ -218,14 +240,21 @@ export default function VentasPage() {
     async (productId: string, shownBasePrice: number) => {
       const { data } = await supabase
         .from("products")
-        .select("id, price, stock_quantity, is_active")
+        .select("*") // "*": cash_price puede no existir todavía (script 246)
         .eq("id", productId)
         .maybeSingle()
       if (!data) return
       const freshPrice = Number(data.price) || 0
       const freshStock = data.stock_quantity || 0
+      const freshCash = Number(data.cash_price) > 0 ? Number(data.cash_price) : undefined
       setProducts((prev) =>
-        prev.map((p) => (p.id === productId ? { ...p, price: freshPrice, stock: freshStock } : p)),
+        prev.map((p) => (p.id === productId ? { ...p, price: freshPrice, cashPrice: freshCash, stock: freshStock } : p)),
+      )
+      const chargedCash = freshCash ? applySurcharge(freshCash, productId) : undefined
+      setCart((prev) =>
+        prev.map((item) =>
+          item.id === productId && !item.isPromotion && item.cashPrice !== chargedCash ? { ...item, cashPrice: chargedCash } : item,
+        ),
       )
       if (freshPrice !== shownBasePrice) {
         const charged = applySurcharge(freshPrice, productId)
@@ -292,7 +321,16 @@ export default function VentasPage() {
       // displayProducts (no products): ya trae el precio con el recargo horario aplicado si corresponde,
       // e incluye productos sin stock (para poder avisar bien, en vez de decir "no encontrado").
       // La búsqueda tolera espacios y ceros de más en el código (ver lib/products/barcode-match).
-      const product = findByCode(displayProducts, barcode)
+      let product = findByCode(displayProducts, barcode)
+      if (!product) {
+        // Código de artículo o de fabricante: es el mismo para todos los talles.
+        const sameArticle = findByArticleCode(displayProducts, barcode)
+        if (sameArticle.length > 1) {
+          setPickingGroup(buildGroup(sameArticle))
+          return
+        }
+        product = sameArticle[0]
+      }
       const matchByName = product ? null : displayProducts.find((p) => p.name.toLowerCase().includes(barcode.toLowerCase()))
       const found = product || matchByName
 
@@ -309,7 +347,11 @@ export default function VentasPage() {
       const fromDb = await lookupBarcodeInDb(barcode).catch(() => null)
       if (fromDb) {
         setProducts((prev) => (prev.some((p) => p.id === fromDb.id) ? prev : [...prev, fromDb]))
-        announce({ ...fromDb, price: applySurcharge(fromDb.price, fromDb.id) })
+        announce({
+          ...fromDb,
+          price: applySurcharge(fromDb.price, fromDb.id),
+          ...(fromDb.cashPrice ? { cashPrice: applySurcharge(fromDb.cashPrice, fromDb.id) } : {}),
+        })
       } else {
         toast.warning("Producto no encontrado", `Código: ${barcode}`, {
           label: "Crear producto con este código",
@@ -807,7 +849,8 @@ export default function VentasPage() {
         !q ||
         p.name.toLowerCase().includes(q) ||
         (p.category && p.category.toLowerCase().includes(q)) ||
-        (p.barcode && String(p.barcode).includes(searchQuery.trim()))
+        (p.barcode && String(p.barcode).includes(searchQuery.trim())) ||
+        [(p as any).parentCode, (p as any).manufacturerCode, (p as any).brand].some((v) => v && String(v).toLowerCase().includes(q))
       const matchesCategory = selectedCategory === "all" || p.category === selectedCategory
       return matchesSearch && matchesCategory
     })
@@ -815,8 +858,10 @@ export default function VentasPage() {
 
   // Nunca renderizar el catálogo entero de una: con miles de SKUs eso es lo
   // que hacía que la grilla del POS se sintiera trabada al tipear o scrollear.
-  const visibleProducts = filteredProducts.slice(0, visibleCount)
-  const hasMoreProducts = filteredProducts.length > visibleProducts.length
+  // Ropa: una fila por artículo y el talle se elige al tocarla.
+  const gridEntries = useMemo(() => groupForGrid(filteredProducts), [filteredProducts])
+  const visibleProducts = gridEntries.slice(0, visibleCount)
+  const hasMoreProducts = gridEntries.length > visibleProducts.length
 
   const addToCart = (product: any) => {
     if (product.needsChoice) {
@@ -839,6 +884,7 @@ export default function VentasPage() {
           id: product.id,
           name: product.name,
           price: product.price,
+          cashPrice: product.cashPrice,
           quantity: 1,
           stock: product.stock,
           isPromotion: product.isPromotion,
@@ -925,6 +971,27 @@ export default function VentasPage() {
 
   const sellerControl = (
     <>
+    {cart.some((i) => i.cashPrice) && (
+      <div className="grid grid-cols-2 gap-1 rounded-lg border p-1" style={{ borderColor: config.border }} role="group" aria-label="Precio a cobrar">
+        {[
+          { cash: false, label: "Precio lista" },
+          { cash: true, label: "Precio contado" },
+        ].map((o) => (
+          <button
+            key={o.label}
+            type="button"
+            aria-pressed={useCashPrice === o.cash}
+            onClick={() => setUseCashPrice(o.cash)}
+            className={cn(
+              "rounded-md py-2 text-sm font-medium transition-colors",
+              useCashPrice === o.cash ? "bg-cyan-500 text-black" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    )}
     {userRole === "employee" ? (
       <div className="flex justify-between text-sm text-muted-foreground">
         <span>Vendedor</span>
@@ -994,7 +1061,7 @@ export default function VentasPage() {
         return {
           ...p,
           stock: nextStock,
-          status: nextStock <= 10 ? "low_stock" : "active",
+          status: nextStock <= lowStockLimit(p) ? "low_stock" : "active",
         }
       })
       .filter((p) => Number(p.stock ?? 0) > 0)
@@ -1299,7 +1366,11 @@ export default function VentasPage() {
 
           {/* Products grid - scrollable on mobile */}
           <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-visible">
-            <ProductGrid products={visibleProducts} onAddToCart={addToCart} />
+            <ProductGrid
+              products={visibleProducts as any[]}
+              onAddToCart={addToCart}
+              onPickVariant={(g) => setPickingGroup(siblingsOf(g, displayProducts))}
+            />
             {hasMoreProducts && (
               <div className="flex justify-center py-6">
                 <Button
@@ -1307,7 +1378,7 @@ export default function VentasPage() {
                   onClick={() => setVisibleCount((prev) => prev + PRODUCTS_PAGE_SIZE)}
                   className="border-cyan-500/20 text-muted-foreground hover:text-foreground bg-transparent"
                 >
-                  Mostrar más ({filteredProducts.length - visibleProducts.length} restantes)
+                  Mostrar más ({gridEntries.length - visibleProducts.length} restantes)
                 </Button>
               </div>
             )}
@@ -1379,7 +1450,7 @@ export default function VentasPage() {
                   style={{ borderColor: config.border }}
                 >
                   <div className="flex-1 min-w-0">
-                    <p className="text-foreground font-medium truncate">{item.name}</p>
+                    <p className="break-words font-medium leading-snug text-foreground">{item.name}</p>
                     <p className="text-sm" style={{ color: config.primary }}>
                       ${item.price.toLocaleString("es-AR")} c/u
                     </p>
@@ -1501,6 +1572,15 @@ export default function VentasPage() {
         onScan={(code: string) => {
           setShowCameraScanner(false)
           handleBarcodeScanned(code)
+        }}
+      />
+
+      <VariantPickerModal
+        group={pickingGroup}
+        onClose={() => setPickingGroup(null)}
+        onSelect={(variant) => {
+          addToCart(variant)
+          setPickingGroup(null)
         }}
       />
 

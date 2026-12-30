@@ -9,6 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { Plus, Trash2, Warehouse, Building2, Search } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { fetchAllRows } from "@/lib/supabase/fetch-all"
+import { withDisplayName } from "@/lib/products/variants"
 import { useToast } from "@/components/ui/toast-provider"
 
 interface Props {
@@ -65,14 +67,18 @@ export function NuevoPedidoInternoModal({ open, onClose, kioskoId, onSuccess }: 
   }
 
   const loadProductos = async () => {
-    const { data, error } = await supabase
-      .from("products")
-      .select("id, name, category")
-      .eq("kiosko_id", kioskoId)
-      .order("name")
+    const { data, error } = await fetchAllRows((from, to) =>
+      supabase
+        .from("products")
+        .select("id, name, category, size, color")
+        .eq("kiosko_id", kioskoId)
+        .order("name")
+        .order("id")
+        .range(from, to),
+    )
 
     if (!error && data) {
-      setProductos(data)
+      setProductos(data.map(withDisplayName))
     }
   }
 

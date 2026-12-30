@@ -9,6 +9,8 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Search, Plus, Trash2, Package, ShoppingBag } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { fetchAllRows } from "@/lib/supabase/fetch-all"
+import { withDisplayName } from "@/lib/products/variants"
 import { useToast } from "@/components/ui/toast-provider"
 import { enqueuePurchase } from "@/lib/offline/purchases-queue"
 
@@ -82,15 +84,19 @@ export function PurchaseModalNew({ open, onClose, kioskoId, onSuccess }: Purchas
   const loadProducts = async () => {
     setLoading(true)
     try {
-      const { data, error } = await supabase
-        .from("products")
-        .select("id, name, category, cost, stock_quantity")
-        .eq("kiosko_id", kioskoId)
-        .eq("is_active", true)
-        .order("name")
+      const { data, error } = await fetchAllRows((from, to) =>
+        supabase
+          .from("products")
+          .select("id, name, category, cost, stock_quantity, size, color")
+          .eq("kiosko_id", kioskoId)
+          .eq("is_active", true)
+          .order("name")
+          .order("id")
+          .range(from, to),
+      )
 
       if (error) throw error
-      if (data) setProducts(data)
+      if (data) setProducts(data.map(withDisplayName))
     } catch {
       // Sin conexión: leemos (sin pisarla) la caché de productos del POS. No
       // tiene costo cargado, así que el costo unitario queda en 0 y lo

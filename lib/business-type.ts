@@ -30,6 +30,8 @@ export const APPAREL_CATEGORIES = [
   "Medias",
   "Accesorios",
   "Equipamiento",
+  "Indumentaria",
+  "Entrenamiento",
   "Fitness",
   "Natación",
 ] as const

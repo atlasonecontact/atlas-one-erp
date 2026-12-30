@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { PromotionModal, type Promotion, type PromotionItemInput } from "@/components/products/promotion-modal"
 import { Gift, Plus, Pencil } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { displayName } from "@/lib/products/variants"
 import { useToast } from "@/components/ui/toast-provider"
 import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
 import { AccessDenied } from "@/components/ui/access-denied"
@@ -39,9 +40,10 @@ export default function PromocionesPage() {
     while (hasMore) {
       const { data, error } = await supabase
         .from("products")
-        .select("id, name, price, stock_quantity, category")
+        .select("id, name, price, stock_quantity, category, size, color")
         .eq("kiosko_id", kiosko_id)
         .order("name")
+        .order("id")
         .range(from, from + pageSize - 1)
 
       if (error) {
@@ -59,7 +61,7 @@ export default function PromocionesPage() {
 
     setProducts(allProducts.map((p) => ({
         id: p.id,
-        name: p.name,
+        name: displayName(p),
         price: p.price || 0,
         stock: p.stock_quantity || 0,
         category: p.category || undefined,
@@ -69,7 +71,7 @@ export default function PromocionesPage() {
   const loadPromotions = async (kiosko_id: string) => {
     const { data, error } = await supabase
       .from("promotions")
-      .select("id, name, price, choice_slots, promotion_items(product_id, quantity, products(name))")
+      .select("id, name, price, choice_slots, promotion_items(product_id, quantity, products(name, size, color))")
       .eq("kiosko_id", kiosko_id)
       .order("name")
 
@@ -93,7 +95,7 @@ export default function PromocionesPage() {
         items: (promo.promotion_items || []).map((it: any) => ({
           product_id: it.product_id,
           quantity: it.quantity,
-          product_name: it.products?.name,
+          product_name: displayName(it.products) || undefined,
         })),
       })),
     )

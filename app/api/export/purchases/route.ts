@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import * as XLSX from "xlsx"
+import { displayName } from "@/lib/products/variants"
 import { createServerClient } from "@/lib/supabase/server"
 
 export async function GET(request: NextRequest) {
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
           unit_cost,
           subtotal,
           product_id,
-          products(name, barcode)
+          products(name, barcode, sku, size, color)
         )
       `)
       .order("created_at", { ascending: false })
@@ -86,8 +87,8 @@ export async function GET(request: NextRequest) {
           "Fecha": new Date(purchase.created_at).toLocaleDateString("es-AR"),
           "Proveedor": purchase.supplier_name || "-",
           "Kiosco": purchase.kioscos?.name || "-",
-          "Producto": item.products?.name || "-",
-          "Código": item.products?.barcode || "-",
+          "Producto": displayName(item.products) || "-",
+          "Código": item.products?.barcode || item.products?.sku || "-",
           "Cantidad": item.quantity,
           "Costo Unit.": Number(item.unit_cost || 0),
           "Subtotal": Number(item.subtotal || 0),

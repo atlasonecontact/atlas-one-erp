@@ -54,7 +54,7 @@ export function Cart({ items, subtotal, tax, total, onUpdateQuantity, onRemove, 
           items.map((item) => (
             <div key={item.id} className="flex items-center gap-3 p-3 rounded-lg bg-accent border border-cyan-500/10">
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-foreground truncate">{item.name}</p>
+                <p className="break-words text-sm font-medium leading-snug text-foreground">{item.name}</p>
                 <p className="text-sm text-cyan-400">{formatCurrency(item.price)}</p>
               </div>
 

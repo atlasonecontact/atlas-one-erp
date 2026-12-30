@@ -32,6 +32,8 @@ import {
   AlertTriangle,
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { fetchAllRows } from "@/lib/supabase/fetch-all"
+import { displayName, withDisplayName } from "@/lib/products/variants"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ModuleIntro } from "@/components/ui/module-intro"
 
@@ -153,7 +155,7 @@ export default function ReportesPage() {
           unit_price,
           subtotal,
           product_id,
-          products (name, category)
+          products (name, category, size, color)
         ),
         employees (name)
       `,
@@ -232,7 +234,7 @@ export default function ReportesPage() {
     const productStats: any = {}
     salesData.forEach((sale) => {
       sale.sale_items.forEach((item: any) => {
-        const productName = item.products?.name || "Producto eliminado"
+        const productName = displayName(item.products) || "Producto eliminado"
         if (!productStats[productName]) {
           productStats[productName] = { name: productName, units: 0, revenue: 0 }
         }
@@ -265,7 +267,9 @@ export default function ReportesPage() {
       })),
     )
 
-    const { data: productsData } = await supabase.from("products").select("*").eq("kiosko_id", selectedKiosko)
+    const { data: productsData } = await fetchAllRows((from, to) =>
+      supabase.from("products").select("*").eq("kiosko_id", selectedKiosko).order("id").range(from, to),
+    )
 
     let lowStockItems = 0
     let outOfStockItems = 0
@@ -280,10 +284,10 @@ export default function ReportesPage() {
 
         if (stock === 0) {
           outOfStockItems++
-          lowStockProds.push({ ...p, status: "out" })
+          lowStockProds.push({ ...withDisplayName(p), status: "out" })
         } else if (stock <= minStock) {
           lowStockItems++
-          lowStockProds.push({ ...p, status: "low" })
+          lowStockProds.push({ ...withDisplayName(p), status: "low" })
         }
       })
     }

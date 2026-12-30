@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import * as XLSX from "xlsx"
+import { displayName } from "@/lib/products/variants"
 import { createServerClient } from "@/lib/supabase/server"
 
 export async function GET(request: NextRequest) {
@@ -30,13 +31,13 @@ export async function GET(request: NextRequest) {
         employee_id,
         kiosko_id,
         kioscos(name),
-        employees(full_name),
+        employees(name),
         sale_items(
           quantity,
           unit_price,
           subtotal,
           product_id,
-          products(name, barcode)
+          products(name, barcode, sku, size, color)
         )
       `)
       .order("created_at", { ascending: false })
@@ -66,7 +67,7 @@ export async function GET(request: NextRequest) {
       "Fecha": new Date(sale.created_at).toLocaleDateString("es-AR"),
       "Hora": new Date(sale.created_at).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" }),
       "Kiosco": sale.kioscos?.name || "-",
-      "Empleado": sale.employees?.full_name || "-",
+      "Empleado": sale.employees?.name || "-",
       "Medio de Pago": formatPaymentMethod(sale.payment_method),
       "Cant. Items": sale.sale_items?.length || 0,
       "Total": Number(sale.total_amount),
@@ -80,8 +81,8 @@ export async function GET(request: NextRequest) {
           "Nº Venta": sale.sale_number || sale.id.slice(0, 8),
           "Fecha": new Date(sale.created_at).toLocaleDateString("es-AR"),
           "Kiosco": sale.kioscos?.name || "-",
-          "Producto": item.products?.name || "-",
-          "Código": item.products?.barcode || "-",
+          "Producto": displayName(item.products) || "-",
+          "Código": item.products?.barcode || item.products?.sku || "-",
           "Cantidad": item.quantity,
           "Precio Unit.": Number(item.unit_price),
           "Subtotal": Number(item.subtotal),

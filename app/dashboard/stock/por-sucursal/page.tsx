@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Search, Download, Package, AlertTriangle, RefreshCw, Building2, Check } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { fetchAllRows } from "@/lib/supabase/fetch-all"
+import { withDisplayName } from "@/lib/products/variants"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
 import { AccessDenied } from "@/components/ui/access-denied"
@@ -88,16 +90,14 @@ export default function StockPorSucursalPage() {
     try {
       const selectedKioskoData = kioscos.find((k) => k.id === kioskoId)
 
-      const { data: productsData } = await supabase
-        .from("products")
-        .select("*")
-        .eq("kiosko_id", kioskoId)
-        .order("name")
+      const { data: productsData } = await fetchAllRows((from, to) =>
+        supabase.from("products").select("*").eq("kiosko_id", kioskoId).order("name").order("id").range(from, to),
+      )
 
       if (productsData) {
         setProducts(
           productsData.map((p) => ({
-            ...p,
+            ...withDisplayName(p),
             kiosko_name: selectedKioskoData?.name || "Sucursal",
           })),
         )

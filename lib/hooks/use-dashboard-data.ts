@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { filterLowStock } from "@/lib/stock/low-stock"
+import { displayName } from "@/lib/products/variants"
 
 interface DashboardStats {
   todaySales: number
@@ -196,7 +197,7 @@ export function useDashboardData(period: string) {
       // asi un producto con min_stock_level alto no queda afuera de la alerta.
       const { data: lowStockRaw } = await supabase
         .from("products")
-        .select("id, name, stock_quantity, min_stock_level")
+        .select("id, name, stock_quantity, min_stock_level, size, color")
         .in("kiosko_id", kioskoIds)
         .lte("stock_quantity", 100)
         .order("stock_quantity", { ascending: true })
@@ -207,7 +208,7 @@ export function useDashboardData(period: string) {
       const mappedLowStock =
         lowStock?.map((p) => ({
           id: p.id,
-          name: p.name,
+          name: displayName(p),
           stock: p.stock_quantity,
           min_stock: p.min_stock_level || 10,
         })) || []
