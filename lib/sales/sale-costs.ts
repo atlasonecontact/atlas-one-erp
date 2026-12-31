@@ -1,4 +1,5 @@
 import { fetchAllRows } from "@/lib/supabase/fetch-all"
+import { formatCurrency } from "@/lib/utils/currency"
 
 export interface SaleCost {
   /** Costo de los productos con costo cargado. */
@@ -7,13 +8,23 @@ export interface SaleCost {
   missing: string[]
 }
 
+export const NO_COST = "Sin costo"
+
+export const formatProfit = (n: number) => (n < 0 ? `-${formatCurrency(-n)}` : formatCurrency(n))
+
+/** Costo de un renglón de venta, o null si el producto no tiene costo cargado. */
+export function lineCost(r: any): number | null {
+  const unit = Number(r.cost_price ?? r.products?.cost ?? 0) || 0
+  return unit > 0 ? unit * (Number(r.quantity) || 0) : null
+}
+
 /** Suma el costo por venta. Usa el costo congelado al vender y, si no quedó guardado, el actual (igual que Estadísticas). */
 export function costsBySale(rows: any[]): Map<string, SaleCost> {
   const out = new Map<string, SaleCost>()
   for (const r of rows) {
     const entry = out.get(r.sale_id) ?? { cost: 0, missing: [] }
-    const unit = Number(r.cost_price ?? r.products?.cost ?? 0) || 0
-    if (unit > 0) entry.cost += unit * (Number(r.quantity) || 0)
+    const cost = lineCost(r)
+    if (cost !== null) entry.cost += cost
     else entry.missing.push(r.product_name || r.products?.name || "Producto")
     out.set(r.sale_id, entry)
   }

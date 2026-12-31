@@ -24,7 +24,7 @@ import { useToast } from "@/components/ui/toast-provider"
 import { formatCurrency } from "@/lib/utils/currency"
 import { ModuleIntro } from "@/components/ui/module-intro"
 import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
-import { fetchSaleCosts, saleProfit, summarizeProfit, type SaleCost } from "@/lib/sales/sale-costs"
+import { NO_COST, fetchSaleCosts, formatProfit, saleProfit, summarizeProfit, type SaleCost } from "@/lib/sales/sale-costs"
 
 interface Sale {
   id: string
@@ -118,9 +118,6 @@ function StatusBadge({ status }: { status: string }) {
   const label = status === "completed" ? "Completada" : status === "cancelled" ? "Anulada" : "Pendiente"
   return <span className={`px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap ${styles}`}>{label}</span>
 }
-
-const NO_COST = "Sin costo"
-const formatProfit = (n: number) => (n < 0 ? `-${formatCurrency(-n)}` : formatCurrency(n))
 
 function CostText({ sale, costs, failed }: { sale: Sale; costs: Map<string, SaleCost> | null; failed: boolean }) {
   if (failed || sale.status === "cancelled") return <span className="text-muted-foreground">—</span>
@@ -508,17 +505,17 @@ export default function HistorialVentasPage() {
         </div>
         <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
           <p className="text-xs text-muted-foreground">Total vendido</p>
-          <p className="text-xl font-bold text-green-400">{formatCurrency(summary.total)}</p>
+          <p className="text-base font-bold sm:max-lg:text-xl 2xl:text-xl text-green-400">{formatCurrency(summary.total)}</p>
         </div>
         {canSeeProfit && (
           <>
             <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
               <p className="text-xs text-muted-foreground">Costo de la mercadería</p>
-              <p className="text-xl font-bold text-foreground">{profitSummary ? formatCurrency(profitSummary.cost) : "—"}</p>
+              <p className="text-base font-bold sm:max-lg:text-xl 2xl:text-xl text-foreground">{profitSummary ? formatCurrency(profitSummary.cost) : "—"}</p>
             </div>
             <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
               <p className="text-xs text-muted-foreground">Ganancia</p>
-              <p className={`text-xl font-bold ${profitSummary && profitSummary.profit < 0 ? "text-red-400" : "text-green-400"}`}>
+              <p className={`text-base font-bold sm:max-lg:text-xl 2xl:text-xl ${profitSummary && profitSummary.profit < 0 ? "text-red-400" : "text-green-400"}`}>
                 {profitSummary ? formatProfit(profitSummary.profit) : "—"}
               </p>
             </div>
@@ -656,7 +653,7 @@ export default function HistorialVentasPage() {
               </tr>
             ) : (
               filteredSales.map((sale) => (
-                <tr key={sale.id} className="border-b border-cyan-500/5 hover:bg-accent transition-colors">
+                <tr key={sale.id} className="border-b border-cyan-500/5 hover:bg-cyan-500/5 transition-colors">
                   <td className="p-3 sm:p-4">
                     <span
                       title={sale.sale_number}
@@ -765,7 +762,7 @@ export default function HistorialVentasPage() {
                 {getMethodIcon(detail.payment_method)}
                 {getMethodLabel(detail.payment_method)}
               </span>
-              <span className="text-xl font-bold text-foreground">{formatCurrency(detail.total_amount)}</span>
+              <span className="text-base font-bold sm:max-lg:text-xl 2xl:text-xl text-foreground">{formatCurrency(detail.total_amount)}</span>
             </div>
 
             <div className="flex items-center justify-between gap-3 text-sm">

@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input"
 import { createClient } from "@/lib/supabase/client"
 import { formatCurrency } from "@/lib/utils/currency"
 import { ModuleIntro } from "@/components/ui/module-intro"
+import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
+import { NO_COST, formatProfit, lineCost } from "@/lib/sales/sale-costs"
 
 const TZ = "America/Argentina/Buenos_Aires"
 const PAGE = 1000
@@ -47,6 +49,8 @@ interface Row {
   quantity: number
   unitPrice: number
   subtotal: number
+  /** null = el producto no tiene costo cargado: la ganancia no se puede saber. */
+  cost: number | null
   payment: string | null
   sellerId: string | null
   seller: string
@@ -56,13 +60,30 @@ interface Row {
   hour: number
 }
 
-type SortKey = "date" | "product" | "quantity" | "subtotal"
+type SortKey = "date" | "product" | "quantity" | "subtotal" | "profit"
+
+const profitOf = (r: Row) => (r.cost === null || r.status === "cancelled" ? null : r.subtotal - r.cost)
+
+function CostText({ row }: { row: Row }) {
+  if (row.status === "cancelled") return <span className="text-muted-foreground">—</span>
+  if (row.cost === null) return <span className="text-xs text-amber-400">{NO_COST}</span>
+  return <span className="text-muted-foreground">{formatCurrency(row.cost)}</span>
+}
+
+function ProfitText({ row }: { row: Row }) {
+  const profit = profitOf(row)
+  if (profit === null) return <span className="text-muted-foreground">—</span>
+  return <span className={`font-medium ${profit < 0 ? "text-red-400" : "text-green-400"}`}>{formatProfit(profit)}</span>
+}
 
 const selectClass =
   "h-10 w-full min-w-0 rounded-md border border-cyan-500/10 bg-card px-3 text-sm text-foreground focus:border-cyan-500/40 focus:outline-none"
 
 export default function HistorialVentasDatasetPage() {
   const supabase = useMemo(() => createClient(), [])
+  // Costo y ganancia: sólo el dueño y quien tiene permiso de reportes.
+  const { isOwner, permissions, loading: permsLoading } = useEmployeePermissions()
+  const canSeeProfit = !permsLoading && (isOwner || permissions.can_view_reports)
 
   const [dateFrom, setDateFrom] = useState(todayStr())
   const [dateTo, setDateTo] = useState(todayStr())
@@ -86,6 +107,7 @@ export default function HistorialVentasDatasetPage() {
   const [page, setPage] = useState(1)
 
   useEffect(() => {
+    if (permsLoading) return
     let cancelled = false
     const load = async () => {
       setLoading(true)
@@ -136,7 +158,9 @@ export default function HistorialVentasDatasetPage() {
           const { data, error: err } = await supabase
             .from("sale_items")
             .select(
-              "id, product_name, quantity, unit_price, subtotal, products(name, category), sales!inner(sale_number, created_at, payment_method, status, kiosko_id, employee_id)",
+              canSeeProfit
+                ? "id, product_name, quantity, unit_price, subtotal, cost_price, products(name, category, cost), sales!inner(sale_number, created_at, payment_method, status, kiosko_id, employee_id)"
+                : "id, product_name, quantity, unit_price, subtotal, products(name, category), sales!inner(sale_number, created_at, payment_method, status, kiosko_id, employee_id)",
             )
             .in("sales.kiosko_id", ids)
             .gte("sales.created_at", start.toISOString())
@@ -161,6 +185,7 @@ export default function HistorialVentasDatasetPage() {
             quantity: Number(r.quantity) || 0,
             unitPrice: Number(r.unit_price) || 0,
             subtotal: Number(r.subtotal) || 0,
+            cost: lineCost(r),
             payment: s.payment_method,
             sellerId: s.employee_id,
             seller: s.employee_id ? staffName.get(s.employee_id) || "Empleado" : "Dueño",
@@ -186,7 +211,7 @@ export default function HistorialVentasDatasetPage() {
     return () => {
       cancelled = true
     }
-  }, [supabase, dateFrom, dateTo])
+  }, [supabase, dateFrom, dateTo, permsLoading, canSeeProfit])
 
   // Vendedores: los empleados cargados en "Empleados" + el dueño (ventas sin empleado asignado).
   const sellers = useMemo(
@@ -218,6 +243,13 @@ export default function HistorialVentasDatasetPage() {
           return (a.quantity - b.quantity) * dir
         case "subtotal":
           return (a.subtotal - b.subtotal) * dir
+        case "profit": {
+          const pa = profitOf(a)
+          const pb = profitOf(b)
+          // Los que no tienen ganancia calculada van siempre al final.
+          if (pa === null || pb === null) return (pa === null ? 1 : 0) - (pb === null ? 1 : 0)
+          return (pa - pb) * dir
+        }
         default:
           return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir
       }
@@ -231,10 +263,14 @@ export default function HistorialVentasDatasetPage() {
 
   const totals = useMemo(() => {
     const valid = filtered.filter((r) => r.status !== "cancelled")
+    const withCost = valid.filter((r) => r.cost !== null)
     return {
       lines: filtered.length,
       units: valid.reduce((a, r) => a + r.quantity, 0),
       amount: valid.reduce((a, r) => a + r.subtotal, 0),
+      cost: withCost.reduce((a, r) => a + r.cost!, 0),
+      profit: withCost.reduce((a, r) => a + profitOf(r)!, 0),
+      withoutCost: valid.length - withCost.length,
     }
   }, [filtered])
 
@@ -246,15 +282,17 @@ export default function HistorialVentasDatasetPage() {
     if (sortKey === key) setSortDesc(!sortDesc)
     else {
       setSortKey(key)
-      setSortDesc(key === "date" || key === "subtotal" || key === "quantity")
+      setSortDesc(key === "date" || key === "subtotal" || key === "quantity" || key === "profit")
     }
   }
 
   const exportCsv = () => {
-    const header = ["Fecha", "Hora", "N° venta", "Producto", "Categoría", "Cantidad", "Precio unitario", "Subtotal", "Método de pago", "Vendedor"]
+    const header = ["Fecha", "Hora", "N° venta", "Producto", "Categoría", "Cantidad", "Precio unitario", "Subtotal", ...(canSeeProfit ? ["Costo", "Ganancia"] : []), "Método de pago", "Vendedor"]
     if (multiBranch) header.push("Sucursal")
     header.push("Estado")
     const lines = filtered.map((r) => {
+      const profit = profitOf(r)
+      const profitCols = r.status === "cancelled" ? ["", ""] : profit === null ? [NO_COST, ""] : [String(r.cost), String(profit)]
       const cols = [
         dateFmt.format(new Date(r.createdAt)),
         timeFmt.format(new Date(r.createdAt)),
@@ -264,6 +302,7 @@ export default function HistorialVentasDatasetPage() {
         String(r.quantity),
         String(r.unitPrice),
         String(r.subtotal),
+        ...(canSeeProfit ? profitCols : []),
         paymentLabel(r.payment),
         r.seller,
       ]
@@ -423,7 +462,7 @@ export default function HistorialVentasDatasetPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className={`grid gap-3 ${canSeeProfit ? "grid-cols-2 lg:grid-cols-5" : "grid-cols-3"}`}>
         <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
           <p className="text-xs text-muted-foreground">Filas</p>
           <p className="text-xl font-bold text-foreground">{totals.lines}</p>
@@ -434,9 +473,28 @@ export default function HistorialVentasDatasetPage() {
         </div>
         <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
           <p className="text-xs text-muted-foreground">Total vendido</p>
-          <p className="text-xl font-bold text-green-400">{formatCurrency(totals.amount)}</p>
+          <p className="text-base font-bold sm:max-lg:text-xl 2xl:text-xl text-green-400">{formatCurrency(totals.amount)}</p>
         </div>
+        {canSeeProfit && (
+          <>
+            <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
+              <p className="text-xs text-muted-foreground">Costo de la mercadería</p>
+              <p className="text-base font-bold sm:max-lg:text-xl 2xl:text-xl text-foreground">{formatCurrency(totals.cost)}</p>
+            </div>
+            <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
+              <p className="text-xs text-muted-foreground">Ganancia</p>
+              <p className={`text-base font-bold sm:max-lg:text-xl 2xl:text-xl ${totals.profit < 0 ? "text-red-400" : "text-green-400"}`}>{formatProfit(totals.profit)}</p>
+            </div>
+          </>
+        )}
       </div>
+
+      {canSeeProfit && totals.withoutCost > 0 && (
+        <p className="text-sm text-amber-400">
+          {totals.withoutCost === 1 ? "1 fila no entra" : `${totals.withoutCost} filas no entran`} en el costo ni en la ganancia porque el producto no
+          tiene el costo cargado. Se carga en Productos.
+        </p>
+      )}
 
       {error && (
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
@@ -493,6 +551,18 @@ export default function HistorialVentasDatasetPage() {
                         <span className="text-muted-foreground">Pago </span>
                         <span className="text-gray-200">{paymentLabel(r.payment)}</span>
                       </div>
+                      {canSeeProfit && (
+                        <>
+                          <div>
+                            <span className="text-muted-foreground">Costo </span>
+                            <CostText row={r} />
+                          </div>
+                          <div>
+                            <span className="text-muted-foreground">Ganancia </span>
+                            <ProfitText row={r} />
+                          </div>
+                        </>
+                      )}
                       <div>
                         <span className="text-muted-foreground">Vendedor </span>
                         <span className="text-gray-200">{r.seller}</span>
@@ -545,9 +615,18 @@ export default function HistorialVentasDatasetPage() {
                     Subtotal
                     <SortIcon k="subtotal" />
                   </th>
-                  <th className={`${th} w-[120px]`}>Pago</th>
+                  {canSeeProfit && (
+                    <>
+                      <th className={`${th} w-[112px] text-right`}>Costo</th>
+                      <th className={`${thSort} w-[112px] text-right`} onClick={() => toggleSort("profit")}>
+                        Ganancia
+                        <SortIcon k="profit" />
+                      </th>
+                    </>
+                  )}
+                  <th className={`${th} w-[120px] ${canSeeProfit ? "hidden 2xl:table-cell" : ""}`}>Pago</th>
                   <th className={`${th} w-[130px]`}>Vendedor</th>
-                  {multiBranch && <th className={`${th} w-[120px]`}>Sucursal</th>}
+                  {multiBranch && !canSeeProfit && <th className={`${th} w-[120px]`}>Sucursal</th>}
                   <th className={`${th} w-[112px]`}>Estado</th>
                 </tr>
               </thead>
@@ -556,7 +635,7 @@ export default function HistorialVentasDatasetPage() {
                   const voided = r.status === "cancelled"
                   const muted = voided ? "text-muted-foreground line-through" : "text-foreground"
                   return (
-                    <tr key={r.id} className="border-b border-cyan-500/5 align-top text-sm transition-colors hover:bg-accent">
+                    <tr key={r.id} className="border-b border-cyan-500/5 align-top text-sm transition-colors hover:bg-cyan-500/5">
                       <td className="px-2.5 py-3">
                         <p className={`whitespace-nowrap ${muted}`}>{dateFmt.format(new Date(r.createdAt))}</p>
                         <p className="font-mono text-xs text-muted-foreground">{timeFmt.format(new Date(r.createdAt))}</p>
@@ -575,9 +654,24 @@ export default function HistorialVentasDatasetPage() {
                         {formatCurrency(r.unitPrice)}
                       </td>
                       <td className={`whitespace-nowrap px-2.5 py-3 text-right font-medium ${muted}`}>{formatCurrency(r.subtotal)}</td>
-                      <td className="px-2.5 py-3 text-muted-foreground">{paymentLabel(r.payment)}</td>
-                      <td className="px-2.5 py-3 text-muted-foreground break-words">{r.seller}</td>
-                      {multiBranch && <td className="px-2.5 py-3 text-muted-foreground break-words">{r.branch}</td>}
+                      {canSeeProfit && (
+                        <>
+                          <td className="whitespace-nowrap px-2.5 py-3 text-right">
+                            <CostText row={r} />
+                          </td>
+                          <td className="whitespace-nowrap px-2.5 py-3 text-right">
+                            <ProfitText row={r} />
+                          </td>
+                        </>
+                      )}
+                      <td className={`px-2.5 py-3 text-muted-foreground ${canSeeProfit ? "hidden 2xl:table-cell" : ""}`}>{paymentLabel(r.payment)}</td>
+                      <td className="px-2.5 py-3 text-muted-foreground break-words">
+                        {r.seller}
+                        {/* Con costo y ganancia no entran todas las columnas: pago y sucursal van acá abajo. */}
+                        {canSeeProfit && <p className="text-xs 2xl:hidden">{paymentLabel(r.payment)}</p>}
+                        {canSeeProfit && multiBranch && <p className="text-xs">{r.branch}</p>}
+                      </td>
+                      {multiBranch && !canSeeProfit && <td className="px-2.5 py-3 text-muted-foreground break-words">{r.branch}</td>}
                       <td className="px-2.5 py-3">
                         <span
                           className={`whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium ${
