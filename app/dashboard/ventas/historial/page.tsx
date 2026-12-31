@@ -622,12 +622,12 @@ export default function HistorialVentasPage() {
 
       {/* Desktop: tabla completa */}
       <div className="hidden md:block rounded-xl border border-cyan-500/10 bg-card overflow-x-auto">
-        <table className="w-full">
+        <table className={`w-full ${canSeeProfit ? "max-2xl:[&_td]:px-2.5 max-2xl:[&_th]:px-2.5" : ""}`}>
           <thead>
             <tr className="border-b border-cyan-500/10">
               <th className="text-left text-sm font-medium text-muted-foreground p-4">ID</th>
               <th className="text-left text-sm font-medium text-muted-foreground p-4">Fecha</th>
-              <th className="hidden lg:table-cell text-left text-sm font-medium text-muted-foreground p-3 sm:p-4">Items</th>
+              <th className={`hidden ${canSeeProfit ? "2xl:table-cell" : "lg:table-cell"} text-left text-sm font-medium text-muted-foreground p-3 sm:p-4`}>Items</th>
               <th className="hidden md:table-cell text-left text-sm font-medium text-muted-foreground p-3 sm:p-4">Método</th>
               <th className="text-left text-sm font-medium text-muted-foreground p-4">Total</th>
               {canSeeProfit && (
@@ -672,7 +672,7 @@ export default function HistorialVentasPage() {
                     )}
                   </td>
                   <td className="p-4 text-foreground whitespace-nowrap">{formatDate(sale.created_at)}</td>
-                  <td className="hidden lg:table-cell p-4 text-muted-foreground">{sale.items_count} productos</td>
+                  <td className={`hidden ${canSeeProfit ? "2xl:table-cell" : "lg:table-cell"} p-4 text-muted-foreground`}>{sale.items_count} productos</td>
                   <td className="hidden md:table-cell p-4">
                     <div className="flex items-center gap-2 text-muted-foreground">
                       {getMethodIcon(sale.payment_method)}
