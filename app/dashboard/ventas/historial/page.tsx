@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo, useCallback } from "react"
+import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -23,6 +23,8 @@ import { createClient } from "@/lib/supabase/client"
 import { useToast } from "@/components/ui/toast-provider"
 import { formatCurrency } from "@/lib/utils/currency"
 import { ModuleIntro } from "@/components/ui/module-intro"
+import { useEmployeePermissions } from "@/lib/hooks/use-employee-permissions"
+import { fetchSaleCosts, saleProfit, summarizeProfit, type SaleCost } from "@/lib/sales/sale-costs"
 
 interface Sale {
   id: string
@@ -117,6 +119,30 @@ function StatusBadge({ status }: { status: string }) {
   return <span className={`px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap ${styles}`}>{label}</span>
 }
 
+const NO_COST = "Sin costo"
+const formatProfit = (n: number) => (n < 0 ? `-${formatCurrency(-n)}` : formatCurrency(n))
+
+function CostText({ sale, costs, failed }: { sale: Sale; costs: Map<string, SaleCost> | null; failed: boolean }) {
+  if (failed || sale.status === "cancelled") return <span className="text-muted-foreground">—</span>
+  if (!costs) return <span className="text-muted-foreground">…</span>
+  const cost = costs.get(sale.id)
+  if (saleProfit(sale.total_amount, cost) === null) {
+    const missing = cost?.missing ?? []
+    return (
+      <span className="text-xs text-amber-400" title={missing.length > 0 ? `Falta cargar el costo de: ${missing.join(", ")}` : undefined}>
+        {NO_COST}
+      </span>
+    )
+  }
+  return <span className="text-muted-foreground">{formatCurrency(cost!.cost)}</span>
+}
+
+function ProfitText({ sale, costs, failed }: { sale: Sale; costs: Map<string, SaleCost> | null; failed: boolean }) {
+  const profit = failed || !costs || sale.status === "cancelled" ? null : saleProfit(sale.total_amount, costs.get(sale.id))
+  if (profit === null) return <span className="text-muted-foreground">—</span>
+  return <span className={`font-medium ${profit < 0 ? "text-red-400" : "text-green-400"}`}>{formatProfit(profit)}</span>
+}
+
 export default function HistorialVentasPage() {
   const router = useRouter()
   const toast = useToast()
@@ -139,8 +165,16 @@ export default function HistorialVentasPage() {
   const [staff, setStaff] = useState<Array<{ id: string; name: string }>>([])
   const [savingSeller, setSavingSeller] = useState(false)
 
+  // Costo y ganancia: sólo el dueño y quien tiene permiso de reportes.
+  const { isOwner: ownsStore, permissions, loading: permsLoading } = useEmployeePermissions()
+  const canSeeProfit = !permsLoading && (ownsStore || permissions.can_view_reports)
+  const [costs, setCosts] = useState<Map<string, SaleCost> | null>(null)
+  const [costsFailed, setCostsFailed] = useState(false)
+  const loadId = useRef(0)
+
   const loadSales = useCallback(
     async (kiosko: string, from: string, to: string) => {
+      const current = ++loadId.current
       setLoading(true)
       setLoadError(null)
       const { data, error } = await supabase.rpc("sales_history", {
@@ -148,6 +182,8 @@ export default function HistorialVentasPage() {
         p_from: from || null,
         p_to: to || null,
       })
+      // Cambiaron las fechas mientras cargaba: vale la última consulta.
+      if (current !== loadId.current) return
       if (error) {
         setLoadError(error.message)
         setSales([])
@@ -214,6 +250,26 @@ export default function HistorialVentasPage() {
     if (kioskoId) loadSales(kioskoId, dateFrom, dateTo)
   }, [kioskoId, dateFrom, dateTo, loadSales])
 
+  useEffect(() => {
+    if (!canSeeProfit) return
+    let cancelled = false
+    setCosts(null)
+    setCostsFailed(false)
+    const active = sales.filter((s) => s.status !== "cancelled")
+    fetchSaleCosts(supabase, active.map((s) => s.id))
+      .then((result) => {
+        if (cancelled) return
+        // Si la base no deja leer el detalle, responde vacío en vez de dar error.
+        if (result.size === 0 && active.some((s) => s.items_count)) setCostsFailed(true)
+        else setCosts(result)
+      })
+      .catch(() => !cancelled && setCostsFailed(true))
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sales, canSeeProfit])
+
   const setRange = (from: string, to: string) => {
     setDateFrom(from)
     setDateTo(to)
@@ -242,6 +298,8 @@ export default function HistorialVentasPage() {
       voided: filteredSales.filter((s) => s.status === "cancelled").length,
     }
   }, [filteredSales])
+
+  const profitSummary = useMemo(() => (costs ? summarizeProfit(filteredSales, costs) : null), [filteredSales, costs])
 
   const openDetail = async (sale: Sale) => {
     setVoidMode(null)
@@ -330,17 +388,21 @@ export default function HistorialVentasPage() {
   }
 
   const exportCsv = () => {
-    const rows = [["Venta", "Fecha", "Items", "Método", "Total", "Estado"]]
-    filteredSales.forEach((s) =>
+    const withProfit = canSeeProfit && costs !== null
+    const rows = [["Venta", "Fecha", "Items", "Método", "Total", ...(withProfit ? ["Costo", "Ganancia"] : []), "Estado"]]
+    filteredSales.forEach((s) => {
+      const profit = withProfit && s.status !== "cancelled" ? saleProfit(s.total_amount, costs.get(s.id)) : null
+      const profitCells = s.status === "cancelled" ? ["", ""] : profit === null ? [NO_COST, ""] : [String(costs!.get(s.id)!.cost), String(profit)]
       rows.push([
         s.sale_number,
         formatDate(s.created_at),
         String(s.items_count ?? 0),
         getMethodLabel(s.payment_method),
         String(s.total_amount),
+        ...(withProfit ? profitCells : []),
         s.status === "completed" ? "Completada" : s.status === "cancelled" ? "Anulada" : "Pendiente",
-      ]),
-    )
+      ])
+    })
     const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n")
     const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" })
     const url = URL.createObjectURL(blob)
@@ -439,7 +501,7 @@ export default function HistorialVentasPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className={`grid gap-3 ${canSeeProfit ? "grid-cols-2 lg:grid-cols-5" : "grid-cols-3"}`}>
         <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
           <p className="text-xs text-muted-foreground">Ventas</p>
           <p className="text-xl font-bold text-foreground">{summary.count}</p>
@@ -448,11 +510,35 @@ export default function HistorialVentasPage() {
           <p className="text-xs text-muted-foreground">Total vendido</p>
           <p className="text-xl font-bold text-green-400">{formatCurrency(summary.total)}</p>
         </div>
+        {canSeeProfit && (
+          <>
+            <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
+              <p className="text-xs text-muted-foreground">Costo de la mercadería</p>
+              <p className="text-xl font-bold text-foreground">{profitSummary ? formatCurrency(profitSummary.cost) : "—"}</p>
+            </div>
+            <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
+              <p className="text-xs text-muted-foreground">Ganancia</p>
+              <p className={`text-xl font-bold ${profitSummary && profitSummary.profit < 0 ? "text-red-400" : "text-green-400"}`}>
+                {profitSummary ? formatProfit(profitSummary.profit) : "—"}
+              </p>
+            </div>
+          </>
+        )}
         <div className="rounded-xl border border-cyan-500/10 bg-card p-4">
           <p className="text-xs text-muted-foreground">Anuladas</p>
           <p className="text-xl font-bold text-red-400">{summary.voided}</p>
         </div>
       </div>
+
+      {canSeeProfit && costsFailed && (
+        <p role="alert" className="text-sm text-amber-400">No se pudo calcular el costo y la ganancia. Actualizá la página para probar de nuevo.</p>
+      )}
+      {canSeeProfit && !!profitSummary?.withoutCost && (
+        <p className="text-sm text-amber-400">
+          {profitSummary.withoutCost === 1 ? "1 venta no entra" : `${profitSummary.withoutCost} ventas no entran`} en el costo ni en la ganancia porque algún
+          producto no tiene el costo cargado. Se carga en Productos.
+        </p>
+      )}
 
       {loadError && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-300">
@@ -509,6 +595,17 @@ export default function HistorialVentasPage() {
                 </span>
               </div>
 
+              {canSeeProfit && (
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-muted-foreground">
+                    Costo: <CostText sale={sale} costs={costs} failed={costsFailed} />
+                  </span>
+                  <span className="text-muted-foreground">
+                    Ganancia: <ProfitText sale={sale} costs={costs} failed={costsFailed} />
+                  </span>
+                </div>
+              )}
+
               <Button
                 variant="outline"
                 size="sm"
@@ -524,7 +621,7 @@ export default function HistorialVentasPage() {
       </div>
 
       {/* Desktop: tabla completa */}
-      <div className="hidden md:block rounded-xl border border-cyan-500/10 bg-card overflow-hidden">
+      <div className="hidden md:block rounded-xl border border-cyan-500/10 bg-card overflow-x-auto">
         <table className="w-full">
           <thead>
             <tr className="border-b border-cyan-500/10">
@@ -533,6 +630,12 @@ export default function HistorialVentasPage() {
               <th className="hidden lg:table-cell text-left text-sm font-medium text-muted-foreground p-3 sm:p-4">Items</th>
               <th className="hidden md:table-cell text-left text-sm font-medium text-muted-foreground p-3 sm:p-4">Método</th>
               <th className="text-left text-sm font-medium text-muted-foreground p-4">Total</th>
+              {canSeeProfit && (
+                <>
+                  <th className="text-left text-sm font-medium text-muted-foreground p-4">Costo</th>
+                  <th className="text-left text-sm font-medium text-muted-foreground p-4">Ganancia</th>
+                </>
+              )}
               <th className="text-left text-sm font-medium text-muted-foreground p-4">Estado</th>
               <th className="text-right text-sm font-medium text-muted-foreground p-4">Ver</th>
             </tr>
@@ -540,14 +643,14 @@ export default function HistorialVentasPage() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={7} className="p-8 text-center text-muted-foreground">
+                <td colSpan={canSeeProfit ? 9 : 7} className="p-8 text-center text-muted-foreground">
                   <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2" />
                   Cargando ventas...
                 </td>
               </tr>
             ) : filteredSales.length === 0 ? (
               <tr>
-                <td colSpan={7} className="p-8 text-center text-muted-foreground">
+                <td colSpan={canSeeProfit ? 9 : 7} className="p-8 text-center text-muted-foreground">
                   No hay ventas en este período
                 </td>
               </tr>
@@ -581,6 +684,16 @@ export default function HistorialVentasPage() {
                       {formatCurrency(sale.total_amount)}
                     </span>
                   </td>
+                  {canSeeProfit && (
+                    <>
+                      <td className="p-4 whitespace-nowrap">
+                        <CostText sale={sale} costs={costs} failed={costsFailed} />
+                      </td>
+                      <td className="p-4 whitespace-nowrap">
+                        <ProfitText sale={sale} costs={costs} failed={costsFailed} />
+                      </td>
+                    </>
+                  )}
                   <td className="p-4">
                     <StatusBadge status={sale.status} />
                   </td>
