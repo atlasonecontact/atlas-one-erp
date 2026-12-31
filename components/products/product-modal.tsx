@@ -33,6 +33,7 @@ import { useToast } from "@/components/ui/toast-provider"
 import { createClient } from "@/lib/supabase/client"
 import { PRODUCT_CATEGORIES } from "@/lib/constants/categories"
 import { defaultExpirationDate } from "@/lib/constants/shelf-life"
+import { ApplyCostTo } from "@/components/products/apply-cost-to"
 import { APPAREL_CATEGORIES, GENDERS, SIZE_PRESETS, type BusinessType } from "@/lib/business-type"
 
 export interface ProductLot {
@@ -86,7 +87,7 @@ interface ProductModalProps {
   open: boolean
   onClose: () => void
   product: Product | null
-  onSave: (product: Product, lots: ProductLot[]) => void
+  onSave: (product: Product, lots: ProductLot[], applyCostTo?: string[]) => void
   products?: Product[]
   onProductMatched?: (product: Product) => void
   onQuickAddStock?: (product: Product, quantity: number) => void
@@ -174,6 +175,7 @@ export function ProductModal({
   const [quickStockQty, setQuickStockQty] = useState("")
   const [bulkSizes, setBulkSizes] = useState<{ size: string; stock: number }[]>([])
   const [newSize, setNewSize] = useState("")
+  const [applyCostTo, setApplyCostTo] = useState<string[]>([])
 
   useEffect(() => {
     if (open) {
@@ -181,6 +183,7 @@ export function ProductModal({
       setQuickStockQty("")
       setBulkSizes([])
       setNewSize("")
+      setApplyCostTo([])
       if (product) {
         setFormData(product)
         setLots(product.lots || [])
@@ -204,7 +207,7 @@ export function ProductModal({
       onSave({ ...formData, track_expiration: false, bulk_sizes: bulkSizes }, [])
       return
     }
-    onSave({ ...formData, track_expiration: trackExpiration }, showLots ? lots : [])
+    onSave({ ...formData, track_expiration: trackExpiration }, showLots ? lots : [], product && formData.cost > 0 ? applyCostTo : [])
   }
 
   const addLot = () => {
@@ -842,6 +845,18 @@ export function ProductModal({
                       </div>
                     </div>
                   </div>
+
+                  {product && (
+                    <ApplyCostTo
+                      key={product.id}
+                      product={product}
+                      cost={formData.cost}
+                      products={products}
+                      isApparel={isApparel}
+                      selected={applyCostTo}
+                      onChange={setApplyCostTo}
+                    />
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-2">

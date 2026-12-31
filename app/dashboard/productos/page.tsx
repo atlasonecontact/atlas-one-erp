@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { applyCost } from "@/lib/products/similar"
 import { ProductModal, type ProductLot } from "@/components/products/product-modal"
 import { ProductDetailModal } from "@/components/products/product-detail-modal"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -460,7 +461,7 @@ export default function ProductosPage() {
     )
   }
 
-  const handleSave = async (product: Omit<Product, "id"> & { id?: string }, lots: ProductLot[] = []) => {
+  const handleSave = async (product: Omit<Product, "id"> & { id?: string }, lots: ProductLot[] = [], applyCostTo: string[] = []) => {
     if (!kioskoId) {
       toast.error("Error", "No hay kiosko seleccionado")
       return
@@ -572,7 +573,22 @@ export default function ProductosPage() {
             p.id === editingProduct.id ? ({ ...product, id: editingProduct.id, stock: finalStock } as Product) : p,
           ),
         )
-        toast.success("Producto actualizado", `"${product.name}" fue actualizado correctamente`)
+        if (applyCostTo.length > 0) {
+          const { updated, error: costError } = await applyCost(supabase, kioskoId, applyCostTo, product.cost)
+          const done = new Set(updated)
+          setProducts((prev) => prev.map((p) => (done.has(p.id) ? { ...p, cost: product.cost } : p)))
+          const missing = applyCostTo.length - updated.length
+          if (missing > 0) {
+            toast.error(
+              "El costo no se aplicó a todos",
+              `"${product.name}" se guardó, pero ${missing} de los otros ${applyCostTo.length} productos quedaron con el costo anterior.${costError ? ` ${costError}` : ""}`,
+            )
+          } else {
+            toast.success("Costo aplicado", `"${product.name}" y ${updated.length} producto${updated.length !== 1 ? "s" : ""} más`)
+          }
+        } else {
+          toast.success("Producto actualizado", `"${product.name}" fue actualizado correctamente`)
+        }
       } else {
         toast.error("Error al guardar", error.message)
       }
