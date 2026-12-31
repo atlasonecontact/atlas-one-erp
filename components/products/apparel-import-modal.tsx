@@ -46,7 +46,7 @@ const chunk = <T,>(list: T[], size: number): T[][] =>
 
 const TEMPLATE_HEADERS = [
   "Código producto", "SKU variante", "Nombre artículo", "Tipo", "Categoría", "Marca", "Modelo", "Género", "Color", "Talle",
-  "Tipo de talle", "Stock", "Precio lista", "Precio contado", "Código fabricante", "Código catálogo", "Temporada",
+  "Tipo de talle", "Stock", "Costo unitario", "Precio lista", "Precio contado", "Código fabricante", "Código catálogo", "Temporada",
   "Estado origen", "Observaciones", "Imagen",
 ]
 
@@ -139,7 +139,7 @@ export function ApparelImportModal({ open, onClose, kioskoId, onDone }: Props) {
   const downloadTemplate = async () => {
     const XLSX = await import("xlsx")
     const example = (sku: string, talle: string) => [
-      "0001", sku, "REMERA EJEMPLO", "Remera", "Indumentaria", "Marca", "EJEMPLO", "Mujer", "Negro", talle, "Letra", 2, 20000,
+      "0001", sku, "REMERA EJEMPLO", "Remera", "Indumentaria", "Marca", "EJEMPLO", "Mujer", "Negro", talle, "Letra", 2, 11000, 20000,
       17800, "ABC123", "1/100", "Todo El Año", "OK", "", "0001-NEGRO.jpg",
     ]
     const wb = XLSX.utils.book_new()

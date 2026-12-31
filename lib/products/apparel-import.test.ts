@@ -108,6 +108,23 @@ describe("importación de indumentaria", () => {
   })
 })
 
+describe("costo", () => {
+  const read = (header: string, value: unknown) =>
+    parseApparelRows([["SKU variante", "Nombre artículo", header], ["0001-NEGRO-M", "REMERA", value]])
+  it("reconoce los títulos habituales, también costo unitario", () => {
+    for (const h of ["Costo", "Costo unitario", "COSTOS UNITARIOS", "Costo de la mercadería", "Precio de compra"]) {
+      expect(read(h, "$ 1.500,50").rows[0].cost).toBe(1500.5)
+    }
+  })
+  it("un costo vacío o en cero no borra el que ya está cargado", () => {
+    for (const v of ["", 0]) {
+      const { rows, columns } = read("Costo unitario", v)
+      const fields = new Set(columns.flatMap((c) => (c.field ? [c.field] : [])))
+      expect(toProductPayload(rows[0], { fields, withExtras: true, isNew: false, updateStock: false })).not.toHaveProperty("cost")
+    }
+  })
+})
+
 describe("fotos", () => {
   const products = [
     { id: "1", sku: "0001-NEGROBLANC-M", parent_code: "0001", color: "Negro/Blanco" },

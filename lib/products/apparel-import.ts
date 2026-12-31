@@ -81,7 +81,11 @@ const HEADERS: Record<ApparelField, string[]> = {
   stock: ["stock", "cantidad", "existencia", "existencias", "stock actual"],
   price: ["precio lista", "precio de lista", "precio", "precio venta", "precio de venta", "pvp"],
   cash_price: ["precio contado", "precio de contado", "contado", "precio efectivo", "precio en efectivo"],
-  cost: ["costo", "precio costo", "precio de costo", "costo con iva"],
+  cost: [
+    "costo", "costos", "costo unitario", "costos unitarios", "costo unit", "costo por unidad", "precio costo", "precio de costo", "costo con iva",
+    "costo mercaderia", "costo de mercaderia", "costo de la mercaderia", "costo producto", "costo del producto", "costo compra", "costo de compra",
+    "precio compra", "precio de compra",
+  ],
   manufacturer_code: ["codigo fabricante", "codigo de fabricante", "codigo fabrica", "cod fabricante"],
   catalog_code: ["codigo catalogo", "codigo de catalogo", "cod catalogo"],
   season: ["temporada"],
